@@ -6,7 +6,7 @@ Die App steckt in einer einzigen Datei: `index.html` (HTML, CSS und JavaScript, 
 
 ## Öffnen
 
-- Online über GitHub Pages: https://lesecoach.github.io/lesefuchs/
+- Online über GitHub Pages: https://lesecoach.github.io/LeseFuchs/ (Groß- und Kleinschreibung beachten)
 - Auf dem iPad den Link in Safari öffnen und über Teilen › „Zum Home-Bildschirm“ hinzufügen.
 - Den Bereich für Erwachsene öffnet man, indem man das Zahnrad oben rechts 1 Sekunde gedrückt hält.
 
