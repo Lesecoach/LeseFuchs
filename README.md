@@ -1,0 +1,30 @@
+# LeseFuchs
+
+Prototyp eines Lesecoachs für Kinder der 2. Klasse mit Deutsch als Zweitsprache. Das Förderziel ist **Lesegenauigkeit**: Das Kind liest laut vor, der Fuchs gibt gestufte Hilfen (Fehler zeigen, nochmal lesen, Silbenschwingen, gemeinsam erlesen, vorsagen).
+
+Die ganze App steckt in einer einzigen Datei: `index.html` (HTML, CSS und JavaScript, ohne Server).
+
+## Öffnen
+
+- Online über GitHub Pages: https://lesecoach.github.io/lesefuchs/
+- Auf dem iPad den Link in Safari öffnen und über Teilen › „Zum Home-Bildschirm“ hinzufügen.
+- Den Bereich für Erwachsene öffnet man, indem man das Zahnrad oben rechts 1 Sekunde gedrückt hält.
+
+## Ablauf
+
+Fantasiename → Interessen → Diagnose (Wörter, dann ein Satz) → Wörter → Silben → Sätze → Lese-Mal-Aufgaben → kurzer Text → (Verständnisfragen) → Selbsteinschätzung und Rückmeldung.
+
+## Wichtig: simulierte Funktionen
+
+- Die **Fehlererkennung** nutzt die Spracherkennung des Browsers und vergleicht deren Text mit dem Zieltext. Der Vergleich ist klangtolerant (Kölner Phonetik). Das ist **keine phonetische Ausspracheanalyse**.
+- Empfohlen ist der **Bestätigungsmodus**: Die Erkennung schlägt Fehler vor, eine erwachsene Person bestätigt sie. Ohne Spracherkennung gibt es den **Beobachtungsmodus**.
+- Lesetempo und Pausen sind nur grobe Schätzungen.
+- Eine verlässliche Aussprachebewertung ist für später mit Microsoft Azure AI Speech (Pronunciation Assessment) geplant.
+
+## Daten
+
+Die Kinder benutzen Fantasienamen. Die Ergebnisse werden nur lokal im Browser des jeweiligen Geräts gespeichert (Export und Import im Bereich für Erwachsene). Bei der Spracherkennung schickt der Browser die Aufnahme an den Dienst des Herstellers (Apple bzw. Google).
+
+## Material
+
+Übungstexte nach den Arbeitsblättern „Lese-Mal-ABs Winter“ und „Der Frosch im Glas“, ergänzt durch eigene Texte.
