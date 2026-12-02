@@ -1,8 +1,6 @@
 # LeseFuchs
 
-Prototyp eines Lesecoachs für Kinder der 2. Klasse mit Deutsch als Zweitsprache. Das Förderziel ist **Lesegenauigkeit**: Das Kind liest laut vor, der Fuchs gibt gestufte Hilfen (Fehler zeigen, nochmal lesen, Silbenschwingen, gemeinsam erlesen, vorsagen).
-
-Die App steckt in einer einzigen Datei: `index.html` (HTML, CSS und JavaScript, ohne Server). Für die Azure-Ausspracheanalyse liegt daneben das Microsoft Speech SDK für den Browser (`speech-sdk.min.js`, Version 1.44.0, MIT-Lizenz, siehe `LICENSE-speech-sdk.txt`).
+Prototyp eines Lesecoachs für Kinder der 2. Klasse mit Deutsch als Zweitsprache. Das Förderziel ist **Lesegenauigkeit**: Das Kind liest laut vor, der Fuchs gibt gestufte Hilfen (Fehlerstelle zeigen, nochmal lesen, Silbenschwingen, gemeinsam erlesen, vorsagen).
 
 ## Öffnen
 
@@ -12,19 +10,33 @@ Die App steckt in einer einzigen Datei: `index.html` (HTML, CSS und JavaScript, 
 
 ## Ablauf
 
-Fantasiename → Interessen → Diagnose (Wörter, dann ein Satz) → Wörter → Silben → Sätze → Lese-Mal-Aufgaben → kurzer Text → (Verständnisfragen) → Selbsteinschätzung und Rückmeldung.
+Erklärung der Knöpfe → Fantasiename (gesprochen) → Wunschthema (gesprochen) → Diagnose (Wörter, dann ein Satz) → Wörter → Silben → Sätze → kurzer Text → (Verständnisfragen) → Selbsteinschätzung und Rückmeldung mit konkreten Übungsbereichen.
 
-## Wichtig: simulierte Funktionen
+Knöpfe für das Kind: Anhören · Silben · Sprechen (Mikrofon: tippen, sprechen, tippen) · Hilfe · Sagen (Gefühle äußern).
 
-- Die **Fehlererkennung** nutzt die Spracherkennung des Browsers und vergleicht deren Text mit dem Zieltext. Der Vergleich ist klangtolerant (Kölner Phonetik). Das ist **keine phonetische Ausspracheanalyse**.
-- Empfohlen ist der **Bestätigungsmodus**: Die Erkennung schlägt Fehler vor, eine erwachsene Person bestätigt sie. Ohne Spracherkennung gibt es den **Beobachtungsmodus**.
-- Lesetempo und Pausen sind nur grobe Schätzungen.
-- **Azure AI Speech (Pronunciation Assessment):** Mit einem eigenen Azure-Schlüssel (Bereich für Erwachsene › Einstellungen) bewertet Azure jedes Wort und jeden Laut. Der Schlüssel bleibt nur im Browser des Geräts und wird nicht exportiert. Schwellenwerte (Fehler / unsicher) sind einstellbar.
+## Auswertung
+
+- **Azure AI Speech (Pronunciation Assessment)**, empfohlen: bewertet jedes Wort und jeden Laut. Schwellen für Fehler und unsichere Ergebnisse sind einstellbar. Die Fehlerstelle wird im Wort orange markiert.
+- **Spracherkennung des Browsers**: simuliert (Textvergleich mit Klangtoleranz). Keine phonetische Analyse.
+- Nur wenn gar keine Spracherkennung funktioniert, beurteilt ausnahmsweise eine erwachsene Person.
+
+## Stimme und KI-Texte
+
+- Mit Azure-Schlüssel spricht der Fuchs mit einer natürlichen Azure-Stimme (Neural TTS), sonst mit der Browserstimme.
+- Mit einem Anthropic-API-Schlüssel schreibt Claude Wörter, Sätze, einen Text und Fragen zum Wunschthema des Kindes (mit Silbentrennung, auf dem Niveau des Kindes, ohne sensible Inhalte).
+- Beide Schlüssel werden nur im Browser des Geräts gespeichert und nicht exportiert.
+
+## Dateien
+
+- `index.html` – die App
+- `fox.png` – Fuchs-Piktogramm der Projektgruppe
+- `speech-sdk.min.js` – Microsoft Speech SDK für den Browser, Version 1.44.0 (MIT, siehe `LICENSE-speech-sdk.txt`)
+- `anthropic-sdk.min.js` – Anthropic TypeScript SDK 1.8.0 für den Browser gebündelt (Apache-2.0, siehe `LICENSE-anthropic-sdk.txt`)
 
 ## Daten
 
-Die Kinder benutzen Fantasienamen. Die Ergebnisse werden nur lokal im Browser des jeweiligen Geräts gespeichert (Export und Import im Bereich für Erwachsene). Bei der Spracherkennung schickt der Browser die Aufnahme an den Dienst des Herstellers (Apple bzw. Google). Im Azure-Modus geht sie an Microsoft Azure in der gewählten Region.
+Die Kinder benutzen Fantasienamen. Die Ergebnisse werden nur lokal im Browser des jeweiligen Geräts gespeichert (Export und Import im Bereich für Erwachsene). Sprachaufnahmen gehen an Microsoft Azure (gewählte Region) bzw. ohne Azure an den Spracherkennungsdienst des Browsers. An Anthropic geht nur das Wunschthema.
 
 ## Material
 
-Übungstexte nach den Arbeitsblättern „Lese-Mal-ABs Winter“ und „Der Frosch im Glas“, ergänzt durch eigene Texte.
+Eingebaute Übungstexte nach den Arbeitsblättern „Lese-Mal-ABs Winter“ und „Der Frosch im Glas“, ergänzt durch eigene Texte. Eigene Texte (mit Piktogrammen) können im Bereich für Erwachsene eingegeben werden.
