@@ -2,7 +2,7 @@
 
 Prototyp eines Lesecoachs für Kinder der 2. Klasse mit Deutsch als Zweitsprache. Das Förderziel ist **Lesegenauigkeit**: Das Kind liest laut vor, der Fuchs gibt gestufte Hilfen (Fehler zeigen, nochmal lesen, Silbenschwingen, gemeinsam erlesen, vorsagen).
 
-Die ganze App steckt in einer einzigen Datei: `index.html` (HTML, CSS und JavaScript, ohne Server).
+Die App steckt in einer einzigen Datei: `index.html` (HTML, CSS und JavaScript, ohne Server). Für die Azure-Ausspracheanalyse liegt daneben das Microsoft Speech SDK für den Browser (`speech-sdk.min.js`, Version 1.44.0, MIT-Lizenz, siehe `LICENSE-speech-sdk.txt`).
 
 ## Öffnen
 
@@ -19,11 +19,11 @@ Fantasiename → Interessen → Diagnose (Wörter, dann ein Satz) → Wörter �
 - Die **Fehlererkennung** nutzt die Spracherkennung des Browsers und vergleicht deren Text mit dem Zieltext. Der Vergleich ist klangtolerant (Kölner Phonetik). Das ist **keine phonetische Ausspracheanalyse**.
 - Empfohlen ist der **Bestätigungsmodus**: Die Erkennung schlägt Fehler vor, eine erwachsene Person bestätigt sie. Ohne Spracherkennung gibt es den **Beobachtungsmodus**.
 - Lesetempo und Pausen sind nur grobe Schätzungen.
-- Eine verlässliche Aussprachebewertung ist für später mit Microsoft Azure AI Speech (Pronunciation Assessment) geplant.
+- **Azure AI Speech (Pronunciation Assessment):** Mit einem eigenen Azure-Schlüssel (Bereich für Erwachsene › Einstellungen) bewertet Azure jedes Wort und jeden Laut. Der Schlüssel bleibt nur im Browser des Geräts und wird nicht exportiert. Schwellenwerte (Fehler / unsicher) sind einstellbar.
 
 ## Daten
 
-Die Kinder benutzen Fantasienamen. Die Ergebnisse werden nur lokal im Browser des jeweiligen Geräts gespeichert (Export und Import im Bereich für Erwachsene). Bei der Spracherkennung schickt der Browser die Aufnahme an den Dienst des Herstellers (Apple bzw. Google).
+Die Kinder benutzen Fantasienamen. Die Ergebnisse werden nur lokal im Browser des jeweiligen Geräts gespeichert (Export und Import im Bereich für Erwachsene). Bei der Spracherkennung schickt der Browser die Aufnahme an den Dienst des Herstellers (Apple bzw. Google). Im Azure-Modus geht sie an Microsoft Azure in der gewählten Region.
 
 ## Material
 

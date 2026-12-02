@@ -158,6 +158,7 @@ main{display:grid;grid-template-columns:minmax(150px,23%) 1fr;gap:14px;padding:6
 .pane{display:none}.pane.sel{display:block}
 .row{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:10px 0}
 .row label{min-width:190px}
+.modes{display:flex;flex-direction:column;gap:10px;margin:0 0 12px}
 input[type=range]{width:240px}
 select,input[type=text],textarea{font:inherit;font-size:16px;padding:8px 10px;border:2px solid var(--line);border-radius:10px;background:#fff}
 textarea{width:100%;min-height:90px}
@@ -245,7 +246,7 @@ th,td{border-bottom:1px solid var(--line);padding:6px 8px;text-align:left;vertic
 <div class="overlay" id="teacher"><div class="sheet">
   <button class="close" id="tClose" aria-label="Schließen">×</button>
   <h2>LeseFuchs – Bereich für Erwachsene</h2>
-  <p class="note">Prototyp, Version 1. Die Fehlererkennung ist <b>simuliert</b> (siehe „Hinweise“).</p>
+  <p class="note">Prototyp. Ohne Azure ist die Fehlererkennung <b>simuliert</b>. Mit Azure gibt es eine echte Ausspracheanalyse (siehe „Hinweise“).</p>
   <div class="tabs">
     <button class="tab sel" data-pane="pSet">Einstellungen</button>
     <button class="tab" data-pane="pKids">Kinder &amp; Ergebnisse</button>
@@ -374,7 +375,7 @@ const FANTASY = [
 
 /* ---------------- Daten / Speichern ---------------- */
 const KEY = "lesefuchs.v1";
-function defaultData(){ return {v:1, settings:{rate:0.9, voiceURI:"", mode:"confirm", subtitles:false, showHeard:false}, children:[], custom:null}; }
+function defaultData(){ return {v:1, settings:{rate:0.9, voiceURI:"", mode:"confirm", subtitles:false, showHeard:false, azureKey:"", azureRegion:"westeurope", azFail:50, azUnsure:70}, children:[], custom:null}; }
 function loadData(){
   try{ const d = JSON.parse(localStorage.getItem(KEY)); if(d && Array.isArray(d.children)){ d.settings = Object.assign(defaultData().settings, d.settings||{}); return d; } }catch(e){}
   return defaultData();
@@ -445,7 +446,14 @@ async function say(...lines){ for(const l of lines) await speak(l); }
 /* ---------------- Spracherkennung (simuliert ausgewertet) ---------------- */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
 let srBrokenThisSession = false;
-function recMode(){ return (DATA.settings.mode !== "observe" && SR && !srBrokenThisSession) ? DATA.settings.mode : "observe"; }
+function recMode(){
+  const m = DATA.settings.mode;
+  if(m === "azure" || m === "azureconfirm"){
+    if(DATA.settings.azureKey && !azureBroken) return m;
+    return (SR && !srBrokenThisSession) ? "confirm" : "observe";
+  }
+  return (m !== "observe" && SR && !srBrokenThisSession) ? m : "observe";
+}
 
 let listening = false, stopListening = null;
 function setListeningUI(on){
@@ -468,6 +476,7 @@ function capture(tokens){
       stopListening = () => { setListeningUI(false); stopListening = null; judge(tokens).then(resolve); };
       return;
     }
+    if(mode === "azure" || mode === "azureconfirm"){ captureAzure(tokens, mode).then(resolve); return; }
     let finalText = "", interim = "", gotAny = false, ended = false, silenceT = null, startT = null;
     let tFirst = 0, tLast = 0, pauses = 0, confs = [];
     const rec = new SR();
@@ -527,7 +536,7 @@ function judge(tokens, proposal){
     const wrong = new Set(proposal ? proposal.wrong : []);
     const propOk = proposal && proposal.wrong.length === 0;
     sh.innerHTML = `<h2>Für Erwachsene: Wie wurde gelesen?</h2>
-      <p class="note">${proposal ? "Bestätigungsmodus – die Spracherkennung macht einen Vorschlag <span class=\"sim\">simuliert</span>. Bitte prüfen und bei Bedarf korrigieren." : "Beobachtungsmodus – Sie beurteilen das laute Lesen."} Ein Akzent ist kein Lesefehler.</p>` +
+      <p class="note">${proposal ? (proposal.azure ? "Bestätigungsmodus – Azure-Ausspracheanalyse macht einen Vorschlag. Bitte prüfen und bei Bedarf korrigieren." : "Bestätigungsmodus – die Spracherkennung macht einen Vorschlag <span class=\"sim\">simuliert</span>. Bitte prüfen und bei Bedarf korrigieren.") : "Beobachtungsmodus – Sie beurteilen das laute Lesen."} Ein Akzent ist kein Lesefehler.</p>` +
       (proposal ? `<p class="note">Erkannt: „${esc(proposal.heard)}“</p>` : "") +
       (single
         ? `<div class="word" style="font-size:54px">${esc(tokens[0].word)}</div>
@@ -594,6 +603,7 @@ function wordMatch(t, h){
 /* Simulierter Vergleich: Wortfolge Ziel vs. erkannt (Levenshtein auf Wortebene, klangtolerant) */
 function evaluate(tokens, res){
   if(res.judged) return res.judged;
+  if(res.azure) return evaluateAzure(tokens, res);
   const target = tokens.map(t => t.n).filter(Boolean);
   let heard = res.heard.split(/\s+/).map(norm).filter(Boolean);
   // getrennt erkannte Komposita zusammenführen („Schnee Mann“ → „schneemann“)
@@ -636,11 +646,143 @@ const UNSURE = "Ich habe dich nicht gut gehört. Lies bitte noch einmal, laut un
 
 /* Lesetempo festhalten (nur Schätzung) */
 function noteTiming(rec, tokens, res){
-  if(!res.timing || rec.timing || res.timing.secs < 1.5) return; // zu wenige Messpunkte: keine Schätzung
+  if(!res.timing || rec.timing || (!res.timing.real && res.timing.secs < 1.5)) return; // zu wenige Messpunkte: keine Schätzung
   const words = tokens.filter(t => t.n).length;
-  rec.timing = {secs: Math.round(res.timing.secs * 10) / 10, wpm: Math.round(words / res.timing.secs * 60), pauses: res.timing.pauses};
+  rec.timing = {secs: Math.round(res.timing.secs * 10) / 10, wpm: Math.round(words / res.timing.secs * 60), pauses: res.timing.pauses, real: !!res.timing.real};
 }
 function noteHeard(rec, res){ if(res.heard){ rec.heard = (rec.heard || []).concat(res.heard).slice(-3); } }
+
+
+/* ---------------- Azure AI Speech – Pronunciation Assessment ----------------
+   Echte Ausspracheanalyse auf Wort- und Lautebene. Der Schlüssel wird nur im Browser
+   dieses Geräts gespeichert (Lehrkraftbereich). Das SDK liegt als speech-sdk.min.js neben dieser Datei. */
+let azureBroken = false, azureLoading = null;
+function loadAzure(){
+  if(window.SpeechSDK) return Promise.resolve(true);
+  if(azureLoading) return azureLoading;
+  azureLoading = new Promise(res => {
+    const s = document.createElement("script");
+    s.src = "speech-sdk.min.js";
+    s.onload = () => res(!!window.SpeechSDK);
+    s.onerror = () => { azureLoading = null; res(false); };
+    document.head.appendChild(s);
+  });
+  return azureLoading;
+}
+function azureFail(msg, tokens, resolve){
+  azureBroken = true;
+  updateStatus("Azure nicht verfügbar (" + msg + ") – Ersatzmodus aktiv");
+  setListeningUI(false); stopListening = null;
+  judge(tokens).then(resolve);
+}
+function captureAzure(tokens, mode){
+  return new Promise(async resolve => {
+    const ok = await loadAzure();
+    const SDK = window.SpeechSDK;
+    if(!ok || !SDK) return azureFail("SDK nicht geladen", tokens, resolve);
+    const S = DATA.settings;
+    const ref = tokens.map(t => t.pre + t.word + t.post).join(" ");
+    let rec, ended = false, gotAny = false, silenceT = null, startT = null, failed = false;
+    const segments = [];
+    try{
+      const cfg = SDK.SpeechConfig.fromSubscription(S.azureKey, S.azureRegion || "westeurope");
+      cfg.speechRecognitionLanguage = "de-DE";
+      cfg.setProperty("Speech_SegmentationSilenceTimeoutMs", "2000"); // Kinder brauchen Zeit: Segment erst nach 2 s Stille
+      const audio = SDK.AudioConfig.fromDefaultMicrophoneInput();
+      rec = new SDK.SpeechRecognizer(cfg, audio);
+      const pa = new SDK.PronunciationAssessmentConfig(ref, SDK.PronunciationAssessmentGradingSystem.HundredMark, SDK.PronunciationAssessmentGranularity.Phoneme, true);
+      pa.applyTo(rec);
+    }catch(e){ return azureFail(e.message || "Konfiguration", tokens, resolve); }
+    const bump = () => { gotAny = true; clearTimeout(silenceT); silenceT = setTimeout(end, 6000); };
+    rec.recognizing = () => bump();
+    rec.recognized = (s, e) => {
+      if(e.result && e.result.reason === SDK.ResultReason.RecognizedSpeech){
+        try{ segments.push(JSON.parse(e.result.properties.getProperty(SDK.PropertyId.SpeechServiceResponse_JsonResult))); }catch(err){}
+        bump();
+      }
+    };
+    rec.canceled = (s, e) => {
+      if(e.reason === SDK.CancellationReason.Error && !ended){
+        ended = true; failed = true; clearTimeout(silenceT); clearTimeout(startT);
+        try{ rec.close(); }catch(err){}
+        azureFail((e.errorDetails || "Fehler").slice(0, 80), tokens, resolve);
+      }
+    };
+    function end(){
+      if(ended) return; ended = true; clearTimeout(silenceT); clearTimeout(startT);
+      setListeningUI(false); stopListening = null;
+      const done = () => { try{ rec.close(); }catch(e){} if(!failed) finish(); };
+      try{ rec.stopContinuousRecognitionAsync(done, done); }catch(e){ done(); }
+    }
+    function finish(){
+      const words = [], scores = [];
+      let heard = [];
+      for(const j of segments){
+        const nb = j.NBest && j.NBest[0]; if(!nb) continue;
+        if(j.DisplayText) heard.push(j.DisplayText);
+        if(nb.PronunciationAssessment) scores.push(nb.PronunciationAssessment);
+        for(const w of (nb.Words || [])){
+          const p = w.PronunciationAssessment || {};
+          if(p.ErrorType === "Omission") continue; // Auslassungen bestimmt der eigene Abgleich unten
+          words.push({w: w.Word, n: norm(w.Word || ""), acc: p.AccuracyScore ?? 100, off: w.Offset || 0, dur: w.Duration || 0,
+            weak: (w.Phonemes || []).filter(ph => ph.PronunciationAssessment && ph.PronunciationAssessment.AccuracyScore < 60).map(ph => ph.Phoneme)});
+        }
+      }
+      heard = heard.join(" ").trim();
+      showHeard(heard);
+      if(!words.length){
+        if(mode === "azureconfirm") return judge(tokens).then(resolve);
+        return resolve({silent:true});
+      }
+      const avg = k => scores.length ? Math.round(scores.reduce((a,s) => a + (s[k] || 0), 0) / scores.length) : null;
+      let pauses = 0;
+      for(let i = 1; i < words.length; i++) if(words[i].off - (words[i-1].off + words[i-1].dur) > 1e7) pauses++; // > 1 s Pause
+      const secs = Math.max(0.5, (words[words.length-1].off + words[words.length-1].dur - words[0].off) / 1e7);
+      const res = {heard, timing:{secs, pauses, real:true}, conf:null,
+                   azure:{words, acc: avg("AccuracyScore"), flu: avg("FluencyScore"), comp: avg("CompletenessScore"), pron: avg("PronScore")}};
+      if(mode === "azureconfirm"){
+        const ev = evaluate(tokens, res);
+        judge(tokens, {wrong: ev.wrong, heard, azure:true}).then(j => resolve(j.silent ? j : Object.assign(j, {heard, timing: res.timing, azure: res.azure})));
+      } else resolve(res);
+    }
+    stopListening = end;
+    startT = setTimeout(() => { if(!gotAny) end(); }, 20000);
+    rec.startContinuousRecognitionAsync(() => {}, err => { if(!ended){ ended = true; failed = true; azureFail(String(err).slice(0,80), tokens, resolve); } });
+  });
+}
+
+/* Azure-Ergebnis mit dem Zieltext abgleichen.
+   Fehler: ausgelassen, anderes Wort gelesen oder Genauigkeit unter der Fehlerschwelle.
+   Zwischen Fehler- und Sicherheitsschwelle: unsicher → keine Fehlerdiagnose (z. B. Akzent). */
+function evaluateAzure(tokens, res){
+  const S = DATA.settings;
+  const map = []; tokens.forEach((t,k) => { if(t.n) map.push(k); });
+  const target = map.map(k => tokens[k].n);
+  const hw = res.azure.words;
+  const n = target.length, m = hw.length;
+  const cost = (i, j) => (wordMatch(target[i], hw[j].n) || (n === 1 && hw.map(x=>x.n).join("").includes(target[i]))) ? 0 : 1;
+  const D = Array.from({length:n+1}, (_,i) => Array.from({length:m+1}, (_,j) => i===0 ? j : (j===0 ? i : 0)));
+  for(let i=1;i<=n;i++) for(let j=1;j<=m;j++) D[i][j] = Math.min(D[i-1][j]+1, D[i][j-1]+1, D[i-1][j-1] + cost(i-1, j-1));
+  const wrong = [], unsure = [], detail = []; let i = n, j = m;
+  while(i>0 || j>0){
+    if(i>0 && j>0 && D[i][j] === D[i-1][j-1] + cost(i-1, j-1)){
+      const k = map[i-1], w = hw[j-1];
+      if(cost(i-1, j-1)) { wrong.push(k); detail.push({w: tokens[k].word, type:"anders gelesen", acc: w.acc}); }
+      else if(w.acc < S.azFail){ wrong.push(k); detail.push({w: tokens[k].word, type:"Aussprache", acc: Math.round(w.acc), weak: w.weak}); }
+      else if(w.acc < S.azUnsure){ unsure.push(k); detail.push({w: tokens[k].word, type:"unsicher", acc: Math.round(w.acc), weak: w.weak}); }
+      i--; j--;
+    } else if(i>0 && D[i][j] === D[i-1][j]+1){ const k = map[i-1]; wrong.push(k); detail.push({w: tokens[k].word, type:"ausgelassen"}); i--; }
+    else j--;
+  }
+  wrong.sort((a,b)=>a-b);
+  return {ok: wrong.length === 0, wrong, unsure, detail: detail.reverse()};
+}
+
+/* Azure-Ergebnis des ersten Versuchs für die Lehrkraft festhalten (keine Zahlen für das Kind) */
+function noteAzure(rec, res, ev){
+  if(!res.azure || rec.azure) return;
+  rec.azure = {acc: res.azure.acc, flu: res.azure.flu, comp: res.azure.comp, detail: (ev && ev.detail) || []};
+}
 
 /* Freie Äußerungen des Kindes erkennen (nur im automatischen Modus) */
 function phraseOf(res){
@@ -888,7 +1030,7 @@ async function wordLoop(tok, rec, opts = {}){
     if(ph){ await speak(ph === "cant" ? CANT : DONTKNOW); stageNo = Math.max(stageNo, 2) + 1; stageNo = Math.min(stageNo,5); rec.maxStage = Math.max(rec.maxStage, stageNo); await doStage(stageNo, tok, inFocus); continue; }
     const ev = evaluate(tokens, res);
     if(uncertain(tokens, res, ev, us)){ await speak(UNSURE); continue; }
-    rec.attempts++; noteHeard(rec, res);
+    rec.attempts++; noteHeard(rec, res); noteAzure(rec, res, ev);
     if(!inFocus && rec.firstTry === null) rec.firstTry = ev.ok;
     if(ev.ok){
       hop();
@@ -940,7 +1082,7 @@ async function practiceMulti(kind, text, extra = {}){
     if(ph){ await speak(ph === "cant" ? CANT : DONTKNOW); current.syllAllowed = true; current.handHint = true; render(); continue; }
     const ev = evaluate(tokens, res);
     if(uncertain(tokens, res, ev, us)){ await speak(UNSURE); continue; }
-    rec.attempts++; noteHeard(rec, res); noteTiming(rec, tokens, res);
+    rec.attempts++; noteHeard(rec, res); noteAzure(rec, res, ev); noteTiming(rec, tokens, res);
     if(rec.firstTry === null) rec.firstTry = ev.ok;
     if(ev.ok){
       current.marks.clear(); render(); hop();
@@ -1296,7 +1438,7 @@ async function finishSession(){
 /* ---------------- Statuszeile ---------------- */
 function updateStatus(msg){
   const mode = recMode();
-  $("#simBadge").textContent = (msg ? msg + " · " : "") + ({auto:"Fehlererkennung: simuliert (Textvergleich)", confirm:"Bestätigungsmodus: Erkennung schlägt vor, Erwachsene bestätigen", observe:"Beobachtungsmodus: Erwachsene beurteilen"}[mode]) + (storageOK ? "" : " · Speichern nicht möglich!");
+  $("#simBadge").textContent = (msg ? msg + " · " : "") + ({azure:"Ausspracheanalyse: Azure AI Speech", azureconfirm:"Azure schlägt vor, Erwachsene bestätigen", auto:"Fehlererkennung: simuliert (Textvergleich)", confirm:"Bestätigungsmodus: Erkennung schlägt vor, Erwachsene bestätigen", observe:"Beobachtungsmodus: Erwachsene beurteilen"}[mode]) + (storageOK ? "" : " · Speichern nicht möglich!");
 }
 
 /* ---------------- Lehrkraftbereich ---------------- */
@@ -1323,14 +1465,41 @@ function openTeacher(){
     <div class="row"><label for="sVoice">Stimme</label><select id="sVoice"><option value="">automatisch</option>${voices.map(v=>`<option value="${esc(v.voiceURI)}" ${v.voiceURI===S.voiceURI?"selected":""}>${esc(v.name)} (${esc(v.lang)})</option>`).join("")}</select>
       <button class="tbtn" id="sTest">Stimme testen</button></div>
     ${voices.length ? "" : `<p class="note">Keine deutsche Stimme gefunden. Auf dem iPad: Einstellungen › Bedienungshilfen › Gesprochene Inhalte › Stimmen › Deutsch.</p>`}
-    <div class="row"><label>Lesen auswerten</label>
-      <label><input type="radio" name="mode" value="confirm" ${S.mode==="confirm"&&SR?"checked":""} ${SR?"":"disabled"}> Erkennung schlägt vor, Erwachsene bestätigen <b>(empfohlen)</b></label>
+    <h3>Azure AI Speech (Ausspracheanalyse)</h3>
+    <p class="note">Der Schlüssel wird nur in diesem Browser auf diesem Gerät gespeichert. Er wird nicht exportiert. Am besten nutzen Sie eine eigene Speech-Ressource mit Kostenlimit und eine Region in der EU.</p>
+    <div class="row"><label for="aKey">Schlüssel (Key 1 oder 2)</label><input type="password" id="aKey" value="${esc(S.azureKey)}" autocomplete="off" style="width:320px"></div>
+    <div class="row"><label for="aReg">Region</label><input type="text" id="aReg" value="${esc(S.azureRegion)}" placeholder="westeurope" style="width:200px">
+      <button class="tbtn" id="aTest">Verbindung testen</button><span id="aMsg"></span></div>
+    <div class="row"><label for="aFail">Fehler unter</label><input type="range" id="aFail" min="20" max="80" step="5" value="${S.azFail}"><b id="aFailV">${S.azFail}</b> Punkte Genauigkeit</div>
+    <div class="row"><label for="aUns">Unsicher unter</label><input type="range" id="aUns" min="40" max="95" step="5" value="${S.azUnsure}"><b id="aUnsV">${S.azUnsure}</b> Punkte (dazwischen: keine Fehlerdiagnose, z. B. bei Akzent)</div>
+    <hr>
+    <p><b>Lesen auswerten</b></p>
+    <div class="modes">
+      <label><input type="radio" name="mode" value="azure" ${S.mode==="azure"?"checked":""} ${S.azureKey?"":"disabled"}> Azure-Ausspracheanalyse</label>
+      <label><input type="radio" name="mode" value="azureconfirm" ${S.mode==="azureconfirm"?"checked":""} ${S.azureKey?"":"disabled"}> Azure schlägt vor, Erwachsene bestätigen <b>(empfohlen mit Azure)</b></label>
+      <label><input type="radio" name="mode" value="confirm" ${S.mode==="confirm"&&SR?"checked":""} ${SR?"":"disabled"}> Browser-Erkennung schlägt vor, Erwachsene bestätigen <b>(empfohlen ohne Azure)</b> <span class="sim">simuliert</span></label>
       <label><input type="radio" name="mode" value="auto" ${S.mode==="auto"&&SR?"checked":""} ${SR?"":"disabled"}> Nur Spracherkennung <span class="sim">simuliert</span></label>
-      <label><input type="radio" name="mode" value="observe" ${S.mode==="observe"||!SR?"checked":""}> Beobachtung durch Erwachsene</label></div>
+      <label><input type="radio" name="mode" value="observe" ${S.mode==="observe"||(!SR&&!S.mode.startsWith("azure"))?"checked":""}> Beobachtung durch Erwachsene</label></div>
     ${SR ? "" : `<p class="note">Dieser Browser bietet keine Spracherkennung. Es wird der Beobachtungsmodus genutzt.</p>`}
     <div class="row"><label><input type="checkbox" id="sSub" ${S.subtitles?"checked":""}> Untertitel der Fuchs-Sprache anzeigen (für Erwachsene)</label></div>
     <div class="row"><label><input type="checkbox" id="sHeard" ${S.showHeard?"checked":""}> Erkannten Text unten anzeigen (für Erwachsene)</label></div>
     <hr><div class="row"><button class="tbtn danger" id="sAbort">Aktuelle Sitzung abbrechen (zum Start)</button></div>`;
+  const saveKey = () => { S.azureKey = $("#aKey").value.trim(); S.azureRegion = ($("#aReg").value.trim() || "westeurope").toLowerCase(); azureBroken = false; saveData();
+    document.querySelectorAll('input[name=mode][value^=azure]').forEach(r => r.disabled = !S.azureKey); };
+  $("#aKey").onchange = saveKey; $("#aReg").onchange = saveKey;
+  $("#aFail").oninput = e => { S.azFail = +e.target.value; if(S.azUnsure < S.azFail){ S.azUnsure = S.azFail; $("#aUns").value = S.azFail; $("#aUnsV").textContent = S.azFail; } $("#aFailV").textContent = S.azFail; saveData(); };
+  $("#aUns").oninput = e => { S.azUnsure = Math.max(+e.target.value, S.azFail); $("#aUnsV").textContent = S.azUnsure; saveData(); };
+  $("#aTest").onclick = async () => {
+    saveKey(); const msg = $("#aMsg");
+    if(!S.azureKey){ msg.textContent = "Bitte zuerst einen Schlüssel eintragen."; return; }
+    msg.textContent = "Teste …";
+    const sdk = await loadAzure();
+    try{
+      const r = await fetch(`https://${S.azureRegion}.api.cognitive.microsoft.com/sts/v1.0/issueToken`, {method:"POST", headers:{"Ocp-Apim-Subscription-Key": S.azureKey}});
+      msg.textContent = r.ok ? (sdk ? "✓ Verbindung klappt. Jetzt unten „Azure“ auswählen." : "Schlüssel ok, aber das SDK konnte nicht geladen werden.")
+        : (r.status === 401 ? "✗ Schlüssel oder Region passt nicht (401)." : "✗ Fehler " + r.status);
+    }catch(e){ msg.textContent = "Test nicht möglich (Netzwerk). Bitte direkt mit einem Wort ausprobieren."; }
+  };
   $("#sRate").oninput = e => { S.rate = +e.target.value; $("#sRateV").textContent = S.rate.toFixed(2); saveData(); };
   $("#sVoice").onchange = e => { S.voiceURI = e.target.value; pickVoice(); saveData(); };
   $("#sTest").onclick = () => speak("Hallo! Ich bin LeseFuchs, dein Lesepartner.", {noRemember:true});
@@ -1352,7 +1521,7 @@ function openTeacher(){
       <li><b>Stockendes Lesen</b> <span class="sim">geschätzt</span>: Lesetempo (Wörter pro Minute) und Pausen über 2 Sekunden werden aus der Spracherkennung abgeleitet. Das ist ein grober Hinweis, keine Messung.</li>
       <li><b>Leseflüssigkeit</b> als Bewertung <span class="sim">nicht umgesetzt</span>.</li>
       <li>„Verwechslungs-Hinweise“ in der Diagnose sind nur Hinweise: Sie zeigen Buchstaben b/d/p/ä in falsch gelesenen Wörtern.</li>
-      <li>Für eine verlässliche Aussprachebewertung ist eine spätere Version mit Microsoft Azure AI Speech (Pronunciation Assessment) geplant.</li>
+      <li><b>Azure AI Speech (Pronunciation Assessment)</b>: Mit einem eigenen Schlüssel (Einstellungen) bewertet Azure jedes Wort und jeden Laut. Wörter unter der Fehlerschwelle, ausgelassene und anders gelesene Wörter zählen als Fehler. Zwischen Fehler- und Sicherheitsschwelle gibt es keine Fehlerdiagnose (Akzent, Unsicherheit). Lesetempo und Pausen kommen dann aus echten Zeitstempeln. Das Kind sieht keine Zahlen. Auch Azure ist nicht fehlerfrei: Bei Kinderstimmen und DaZ-Aussprache sind Ergebnisse unsicherer, deshalb gibt es den Modus „Azure schlägt vor, Erwachsene bestätigen“.</li>
     </ul>
     <h3>Tipps für das iPad</h3>
     <ul>
@@ -1364,7 +1533,7 @@ function openTeacher(){
       <li>Funktioniert die Spracherkennung nicht, nutzen Sie den Beobachtungsmodus. Dann beurteilt eine erwachsene Person nach jedem Lesen.</li>
     </ul>
     <h3>Datenschutz</h3>
-    <p>Die Kinder benutzen Fantasienamen. Gespeichert werden nur Leseergebnisse, und zwar lokal im Browser. Bei der Spracherkennung sendet der Browser die Sprachaufnahme an den Dienst des Herstellers (Apple bzw. Google). Für den Einsatz mit Kindern bitte den Beobachtungsmodus nutzen oder die Einwilligungen klären.</p>`;
+    <p>Die Kinder benutzen Fantasienamen. Gespeichert werden nur Leseergebnisse, und zwar lokal im Browser. Bei der Spracherkennung sendet der Browser die Sprachaufnahme an den Dienst des Herstellers (Apple bzw. Google). Im Azure-Modus geht die Aufnahme an Microsoft Azure in der gewählten Region. Für den Einsatz mit Kindern bitte den Beobachtungsmodus nutzen oder die Einwilligungen klären.</p>`;
   $("#teacher").classList.add("show");
 }
 
@@ -1384,8 +1553,9 @@ function renderKids(){
       ${c.sessions.length ? `<table><tr><th>Datum</th><th>Thema</th><th>Niveau</th><th>Beim 1. Versuch richtig</th><th>Hilfen</th><th>Üben</th><th>Selbsteinschätzung</th><th>Thema erinnert</th></tr>
         ${c.sessions.map(s => { const g = s.records.filter(r=>["word","syll","sentence","text","paint"].includes(r.kind)); const helps = s.records.reduce((a,r)=>a+r.help+(r.maxStage>=3?1:0),0);
           return `<tr><td>${fmtDate(s.date)}</td><td>${esc(topicName(s.topic))}</td><td>${s.levelBefore}→${s.levelAfter}</td><td>${s.firstTryRate}% (${g.filter(r=>r.firstTry).length}/${g.length})</td><td>${helps}</td><td>${(s.hardWords||[]).map(esc).join(", ")||"–"}</td><td>${{gut:"😊 gut",mittel:"😐 mittel",schwer:"🙁 schwer"}[s.selfRating]||"–"}</td><td>${s.topicRecall?"ja":"nein"}</td></tr>`; }).join("")}</table>
-        <details><summary>Alle Einzelergebnisse der letzten Sitzung</summary><table><tr><th>Art</th><th>Text</th><th>1. Versuch</th><th>Versuche</th><th>Höchste Hilfestufe</th><th>Hilfe-Knopf</th><th>Tempo <span class="sim">geschätzt</span></th><th>Erkannt</th></tr>
-        ${c.sessions[c.sessions.length-1].records.map(r=>`<tr><td>${r.kind}</td><td>${esc(r.text)}</td><td>${r.firstTry?"✓":"✗"}</td><td>${r.attempts}</td><td>${r.maxStage||"–"}</td><td>${r.help}</td><td>${r.timing ? `${r.timing.wpm} W/min, ${r.timing.pauses} Pause(n)${(r.timing.pauses>=2||r.timing.wpm<30)?" – evtl. stockend":""}` : "–"}</td><td>${(r.heard||[]).map(h=>"„"+esc(h)+"“").join("<br>")||"–"}</td></tr>`).join("")}</table></details>` : "<p>Noch keine Übungssitzung.</p>"}
+        <details><summary>Alle Einzelergebnisse der letzten Sitzung</summary><table><tr><th>Art</th><th>Text</th><th>1. Versuch</th><th>Versuche</th><th>Höchste Hilfestufe</th><th>Hilfe-Knopf</th><th>Tempo</th><th>Azure (1. Versuch)</th><th>Erkannt</th></tr>
+        ${c.sessions[c.sessions.length-1].records.map(r=>`<tr><td>${r.kind}</td><td>${esc(r.text)}</td><td>${r.firstTry?"✓":"✗"}</td><td>${r.attempts}</td><td>${r.maxStage||"–"}</td><td>${r.help}</td><td>${r.timing ? `${r.timing.wpm} W/min, ${r.timing.pauses} Pause(n)${(r.timing.pauses>=2||r.timing.wpm<30)?" – evtl. stockend":""}${r.timing.real?"":' <span class="sim">geschätzt</span>'}` : "–"}</td>
+          <td>${r.azure ? `Genauigkeit ${r.azure.acc ?? "–"} · Flüssigkeit ${r.azure.flu ?? "–"} · Vollständigkeit ${r.azure.comp ?? "–"}${r.azure.detail.length ? "<br>" + r.azure.detail.map(d => `${esc(d.w)}: ${d.type}${d.acc!=null?" ("+d.acc+")":""}${d.weak&&d.weak.length?" – schwache Laute: "+d.weak.map(esc).join(" "):""}`).join("<br>") : ""}` : "–"}</td><td>${(r.heard||[]).map(h=>"„"+esc(h)+"“").join("<br>")||"–"}</td></tr>`).join("")}</table></details>` : "<p>Noch keine Übungssitzung.</p>"}
       <div class="row"><button class="tbtn danger" data-del="${ci}">Kind löschen</button></div>
     </div>`).join("") : "<p>Noch keine Kinder angelegt.</p>";
   $("#pKids").querySelectorAll("[data-lvl]").forEach(s => s.onchange = () => { DATA.children[+s.dataset.lvl].level = +s.value; saveData(); });
@@ -1420,7 +1590,8 @@ function renderDataPane(){
       <button class="tbtn danger" id="dClear">Alle Daten löschen</button></div>
     <p class="note">Beim Import werden die vorhandenen Daten auf diesem Gerät ersetzt.</p>`;
   $("#dExp").onclick = () => {
-    const blob = new Blob([JSON.stringify(DATA, null, 2)], {type:"application/json"});
+    const out = JSON.parse(JSON.stringify(DATA)); delete out.settings.azureKey; // Schlüssel nie exportieren
+    const blob = new Blob([JSON.stringify(out, null, 2)], {type:"application/json"});
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
     a.download = "lesefuchs-daten-" + new Date().toISOString().slice(0,10) + ".json"; document.body.appendChild(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
@@ -1429,7 +1600,7 @@ function renderDataPane(){
     const f = e.target.files[0]; if(!f) return;
     const r = new FileReader();
     r.onload = () => { try{ const d = JSON.parse(r.result); if(!Array.isArray(d.children)) throw 0;
-      if(confirm("Vorhandene Daten ersetzen?")){ d.settings = Object.assign(defaultData().settings, d.settings||{}); DATA = d; saveData(); location.reload(); } }
+      if(confirm("Vorhandene Daten ersetzen?")){ d.settings = Object.assign(defaultData().settings, d.settings||{}, {azureKey: DATA.settings.azureKey}); DATA = d; saveData(); location.reload(); } }
       catch(err){ alert("Die Datei konnte nicht gelesen werden."); } };
     r.readAsText(f);
   };
@@ -1438,6 +1609,7 @@ function renderDataPane(){
 
 /* ---------------- Start ---------------- */
 updateStatus();
+if(DATA.settings.mode.startsWith("azure") && DATA.settings.azureKey) loadAzure();
 startScreen();
 </script>
 </body>
