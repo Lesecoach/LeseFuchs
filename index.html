@@ -228,6 +228,7 @@ h3{margin:18px 0 6px}
   <div class="pane" id="pInfo"></div>
 </div></div>
 
+<script src="schluesselbund.js"></script>
 <script>
 "use strict";
 /* =====================================================================
@@ -1963,6 +1964,7 @@ function openTeacher(){
     <div class="row"><label><input type="checkbox" id="kOn" ${S.aiOn?"checked":""}> KI-Texte verwenden</label><button class="tbtn" id="kTest">Test: Text über „Pferde“ erzeugen</button></div>
     <p id="kMsg" class="note">${aiLastError ? "Letzter Fehler: " + esc(aiLastError) : ""}</p>
 
+    <div id="kbBox"></div>
     <h3>Für Erwachsene</h3>
     <div class="row"><label><input type="checkbox" id="sSub" ${S.subtitles?"checked":""}> Untertitel der Fuchs-Sprache anzeigen</label></div>
     <div class="row"><label><input type="checkbox" id="sHeard" ${S.showHeard?"checked":""}> Erkannten Text unten anzeigen</label></div>
@@ -2010,6 +2012,7 @@ function openTeacher(){
   $("#sSub").onchange = e => { S.subtitles = e.target.checked; if(!S.subtitles) $("#subtitle").classList.remove("show"); saveData(); };
   $("#sHeard").onchange = e => { S.showHeard = e.target.checked; if(!S.showHeard) $("#heard").textContent=""; saveData(); };
   $("#sAbort").onclick = () => { if(confirm("Sitzung abbrechen? Die laufende Sitzung wird nicht gespeichert.")) location.reload(); };
+  if(window.LeseKeys) LeseKeys.mount($("#kbBox"), {azureKey:$("#aKey"), azureRegion:$("#aReg"), elKey:$("#elKey"), aiKey:$("#kKey")}, {saveHint:"Sie sind in dieser App gespeichert."});
   renderKids(); renderTexts(); renderDataPane(); renderInfo();
   $("#teacher").classList.add("show");
 }
