@@ -14,17 +14,23 @@ Erklärung der Knöpfe → Fantasiename (gesprochen) → Wunschthema (gesprochen
 
 Knöpfe für das Kind: Anhören · Silben · Sprechen (Mikrofon: tippen, sprechen, tippen) · Hilfe · Sagen (Gefühle äußern).
 
+## Niveaustufen und Feedback
+
+- Fünf Stufen, orientiert am Niveaustufenmodell nach Wember: Stufe 3 = Basisaufgabe, Stufen 1–2 = Unterstützung, Stufen 4–5 = Erweiterung. Startstufe aus der Diagnose (6 Wörter, 3 Sätze), Anpassung nach jeder Übungsphase.
+- Feedback nach Feed up (Ziel und Kriterium), Feed back (konkretes Lob, Ist–Soll) und Feed forward (nächster Schritt mit Tipp).
+- Hilfestufen: Fehlerstelle markieren → langsam nochmal (Silben, fehlerhafte Silbe rot) → ersten Laut gemeinsam → alle Laute Schritt für Schritt mit Animation → Silbe für Silbe.
+
 ## Auswertung
 
 - **Azure AI Speech (Pronunciation Assessment)**, empfohlen: bewertet jedes Wort und jeden Laut. Schwellen für Fehler und unsichere Ergebnisse sind einstellbar. Die Fehlerstelle wird im Wort orange markiert.
 - **Spracherkennung des Browsers**: simuliert (Textvergleich mit Klangtoleranz). Keine phonetische Analyse.
-- Nur wenn gar keine Spracherkennung funktioniert, beurteilt ausnahmsweise eine erwachsene Person.
+- Fällt die Erkennung aus, versucht die App es erneut, wechselt zu Azure (wenn ein Schlüssel da ist) und liest sonst ohne Auswertung weiter. Es gibt keinen Erwachsenen-Modus mehr.
 
 ## Stimme und KI-Texte
 
-- Mit Azure-Schlüssel spricht der Fuchs mit einer natürlichen Azure-Stimme (Neural TTS), sonst mit der Browserstimme.
+- Stimme: ElevenLabs (natürlichste Satzmelodie, Stimmen wie im Lesebegleiter), sonst Azure Neural TTS, sonst Browserstimme. Jeder Satz wird nur einmal erzeugt und auf dem Gerät gespeichert.
 - Mit einem Anthropic-API-Schlüssel schreibt Claude Wörter, Sätze, einen Text und Fragen zum Wunschthema des Kindes (mit Silbentrennung, auf dem Niveau des Kindes, ohne sensible Inhalte).
-- Beide Schlüssel werden nur im Browser des Geräts gespeichert und nicht exportiert.
+- Alle Schlüssel (ElevenLabs, Azure, Anthropic) werden nur im Browser des Geräts gespeichert und nicht exportiert.
 
 ## Dateien
 

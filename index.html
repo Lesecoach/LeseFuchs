@@ -78,6 +78,13 @@ main{display:grid;grid-template-columns:minmax(150px,24%) 1fr;gap:14px;padding:6
 .g.gm{background:rgba(255,138,0,.22);border-bottom:.12em solid var(--gmark);border-radius:6px}
 .letters .g{display:inline-block;margin:0 .04em;padding:0 .04em;border-bottom:3px solid var(--line)}
 .letters .g.gm{border-bottom-color:var(--gmark)}
+.letters .g.act{color:#fff;background:var(--fox);border-radius:10px;border-bottom-color:var(--fox-dark);transform:scale(1.18);transition:transform .2s}
+.letters .g{transition:transform .2s}
+.dot{display:block;width:16px;height:16px;border-radius:50%;background:var(--fox);margin:6px auto 0;animation:bounce .5s infinite alternate}
+@keyframes bounce{from{transform:translateY(0)}to{transform:translateY(-8px)}}
+.syll .sylbox.sylerr{background:rgba(217,83,79,.14);border-radius:12px}
+.syll .sylbox.sylerr::after{border-color:var(--warn);opacity:1;border-width:4px}
+.line{display:block}
 .shake{animation:shake .45s}
 @keyframes shake{0%,100%{transform:translateX(0)}25%{transform:translateX(-10px)}75%{transform:translateX(10px)}}
 .lupe{border:4px dashed var(--fox);border-radius:24px;padding:10px 28px;margin:0 auto 18px;background:#fffaf2}
@@ -121,7 +128,7 @@ main{display:grid;grid-template-columns:minmax(150px,24%) 1fr;gap:14px;padding:6
 #btnMic.listening .btn{background:var(--warn);border-color:#a8322f;animation:micpulse 1.3s infinite}
 @keyframes micpulse{0%{box-shadow:0 0 0 0 rgba(217,83,79,.5)}100%{box-shadow:0 0 0 26px rgba(217,83,79,0)}}
 #btnMic.ready .btn{animation:ready 1.8s infinite}
-#btnMic.demo .btn{animation:ready .6s infinite}
+#btnMic.demo .btn,.ctl.demo .btn{animation:ready .6s infinite;border-color:var(--fox)}
 @keyframes ready{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
 #statusbar{display:flex;justify-content:space-between;gap:10px;font-size:12px;color:var(--muted);padding:0 16px calc(6px + env(safe-area-inset-bottom))}
 #heard{font-style:italic}
@@ -224,54 +231,72 @@ h3{margin:18px 0 6px}
 <script>
 "use strict";
 /* =====================================================================
-   LeseFuchs – Prototyp v2
-   Didaktik nach „Systemprompt – LeseFuchs“ (Gruppe 3), Änderungen nach dem Feedback der Gruppe.
-   - Sprachsteuerung: Fantasiename, Thema und Antworten werden gesprochen (Bilder als Ersatz)
-   - Ausspracheanalyse mit Azure AI Speech (Pronunciation Assessment), sonst simulierter Textvergleich
-   - Natürliche Stimme mit Azure Neural TTS (sonst Browserstimme)
+   LeseFuchs – Prototyp v3
+   Didaktik nach „Systemprompt – LeseFuchs“ (Gruppe 3) und den Rückmeldungen der Gruppe.
+   - Stimme: ElevenLabs (natürliche Prosodie), sonst Azure Neural TTS, sonst Browserstimme
+   - Ausspracheanalyse mit Azure AI Speech (Pronunciation Assessment), sonst Browser-Erkennung (simuliert)
+   - Fünf Niveaustufen (orientiert an Wember: Basisstufe 3, Unterstützungsstufen 1–2, Erweiterungsstufen 4–5)
+   - Feedback nach Feed up / Feed back / Feed forward
    - Texte zum Wunschthema mit Claude (eigener API-Schlüssel), sonst eingebaute Texte
    ===================================================================== */
-
 const FAST = /[?&]fast=1/.test(location.search); // nur für automatische Tests
+
+/* =====================================================================
+   NIVEAUSTUFEN (5) – orientiert am Niveaustufenmodell nach Wember, angepasst an das Ziel Lesegenauigkeit:
+   Stufe 3 ist die Basisaufgabe (Ziel Klasse 2). Stufen 1–2 sind Unterstützungsstufen (kürzer, lautgetreu,
+   Silben von Anfang an farbig). Stufen 4–5 sind Erweiterungsstufen (längere Wörter, Komposita, längere Sätze,
+   wörtliche Rede, Verständnisfragen). Die Stufe passt sich nach jeder Übungsphase an.
+   ===================================================================== */
+const LEVELS = {
+  1: {name:"Stufe 1 – Unterstützung (stark)", short:"Wörter mit 1–2 Silben, bis 4 Buchstaben, lautgetreu; Sätze mit 3–4 Wörtern; Text mit 3 Sätzen; Silben von Anfang an farbig"},
+  2: {name:"Stufe 2 – Unterstützung", short:"Wörter bis 2 Silben, bis 6 Buchstaben, erste Buchstabengruppen (sch, ei); Sätze mit 4–5 Wörtern; Text mit 4 Sätzen; Silben farbig"},
+  3: {name:"Stufe 3 – Basisaufgabe", short:"Wörter mit 2–3 Silben; Sätze mit 5–7 Wörtern; Text mit 5 Sätzen; Silben auf Abruf"},
+  4: {name:"Stufe 4 – Erweiterung", short:"Wörter mit 3 und mehr Silben, zusammengesetzte Wörter; Sätze mit 7–10 Wörtern; Text mit 6 Sätzen"},
+  5: {name:"Stufe 5 – Erweiterung (stark)", short:"lange zusammengesetzte Wörter; Sätze bis 12 Wörter mit Nebensatz und wörtlicher Rede; Text mit 7–9 Sätzen; Verständnisfragen"}
+};
 
 /* ---------------- Material (Silben mit Bindestrich: "Schnee-mann") ---------------- */
 const TOPICS = {
   winter: {
     name: "Winter und Schnee", icon: "❄️", keys: ["winter","schnee","schneemann","kalt","eis","schlitten","weihnacht"],
-    words: ["Schal","Eis","Schnee","kalt","Knopf","Ast","Müt-ze","Sup-pe","Ku-gel","Stie-fel","frie-ren","Schlit-ten",
-            "Schnee-mann","Hand-schu-he","Schnee-flo-cke","Ka-rot-te","Win-ter-stie-fel","Schlitt-schu-he"],
+    words: ["Eis","Schal","Schnee","kalt","Knopf","Ast","Müt-ze","Sup-pe","Ku-gel","Stie-fel","frie-ren","Schlit-ten",
+            "Schnee-mann","Hand-schu-he","Schnee-flo-cke","Ka-rot-te","Win-ter-stie-fel","Schlitt-schu-he","Schnee-ball-schlacht"],
     sentences: [
-      {lvl:1,t:"Der Schal ist rot."},{lvl:1,t:"Es ist kalt."},{lvl:1,t:"Tim baut ei-nen Schnee-mann."},{lvl:1,t:"Mert hat grü-ne Stie-fel."},
-      {lvl:2,t:"En-es und Tim ha-ben ei-nen tol-len Schnee-mann ge-baut."},{lvl:2,t:"Zwei gro-ße Ku-geln sind schon fer-tig."},
-      {lvl:2,t:"Pin-gu hat sei-nen war-men ro-ten Schal an."},{lvl:2,t:"Die Kin-der ha-ben bun-te Knöp-fe."},
-      {lvl:3,t:"Ti-ne hat den Schnee-mann ganz al-lein ge-baut."},{lvl:3,t:"Sie zeigt ihn stolz den an-de-ren Kin-dern."},
-      {lvl:3,t:"Han-nes zieht die an-de-ren Kin-der auf dem Schlit-ten."},{lvl:3,t:"Le-os Wan-gen sind vom Spie-len schon ganz rot."}
+      {lvl:1,t:"Es ist kalt."},{lvl:1,t:"Der Schal ist rot."},{lvl:1,t:"Wir ha-ben Eis."},
+      {lvl:2,t:"Tim baut ei-nen Schnee-mann."},{lvl:2,t:"Mert hat grü-ne Stie-fel."},{lvl:2,t:"O-le hat ei-ne Müt-ze."},
+      {lvl:3,t:"Zwei gro-ße Ku-geln sind schon fer-tig."},{lvl:3,t:"Die Kin-der ha-ben bun-te Knöp-fe."},{lvl:3,t:"Le-na fährt mit dem Schlit-ten."},{lvl:3,t:"Pin-gu hat ei-nen war-men Schal an."},
+      {lvl:4,t:"En-es und Tim ha-ben ei-nen tol-len Schnee-mann ge-baut."},{lvl:4,t:"Ti-ne hat den Schnee-mann ganz al-lein ge-baut."},{lvl:4,t:"Han-nes zieht die an-de-ren Kin-der auf dem Schlit-ten."},
+      {lvl:5,t:"Als die ers-te Schnee-flo-cke fällt, drückt das Kind die Na-se an die Schei-be."},{lvl:5,t:"Zum Glück sind Le-os Fin-ger in den neu-en Hand-schu-hen warm ge-blie-ben."},{lvl:5,t:"Sie zeigt den Schnee-mann stolz den an-de-ren Kin-dern, und al-le klat-schen."}
     ],
     texts: {
-      1:{title:"Der Schnee-mann", pic:"⛄", t:"Es schneit. Tim baut ei-nen Schnee-mann. Der Schnee-mann hat ei-nen ro-ten Schal.",
-         q:[{q:"Was baut Tim?",a:["Einen Schneemann","Ein Haus","Einen Schlitten"]}]},
-      2:{title:"Im Win-ter", pic:"❄️", t:"Li-nus und Mert sind im Schnee. Zwei gro-ße Ku-geln sind schon fer-tig. Die Äs-te für die Ar-me lie-gen be-reit. Li-nus hat gel-be Stie-fel an. Mert hat grü-ne Stie-fel an.",
+      1:{title:"Schnee", pic:"❄️", t:"Es ist kalt. Es schneit. Tim baut ei-nen Schnee-mann.", q:[{q:"Was baut Tim?",a:["Einen Schneemann","Ein Haus","Einen Schlitten"]}]},
+      2:{title:"Der Schnee-mann", pic:"⛄", t:"Es schneit. Tim baut ei-nen Schnee-mann. Der Schnee-mann hat ei-nen ro-ten Schal. Tim lacht.", q:[{q:"Welche Farbe hat der Schal?",a:["Rot","Grün","Blau"]}]},
+      3:{title:"Im Win-ter", pic:"❄️", t:"Li-nus und Mert sind im Schnee. Zwei gro-ße Ku-geln sind schon fer-tig. Die Äs-te für die Ar-me lie-gen be-reit. Li-nus hat gel-be Stie-fel an. Mert hat grü-ne Stie-fel an.",
          q:[{q:"Welche Farbe haben die Stiefel von Linus?",a:["Gelb","Grün","Rot"]},{q:"Was ist schon fertig?",a:["Zwei große Kugeln","Ein Schlitten","Eine Mütze"]}]},
-      3:{title:"Spie-len im Schnee", pic:"⛄", t:"Le-o hat ei-nen rie-si-gen Schnee-mann ge-baut. Er hat ihm sei-ne al-te li-la Müt-ze auf-ge-setzt. Als Na-se hat er ei-ne Ka-rot-te. Grau-e Stei-ne sind die Knöp-fe. Le-os Wan-gen sind schon ganz rot. Zum Glück sind sei-ne Fin-ger schön warm ge-blie-ben.",
-         q:[{q:"Was ist die Nase vom Schneemann?",a:["Eine Karotte","Ein Stein","Ein Ast"]},{q:"Welche Mütze hat der Schneemann?",a:["Eine lila Mütze","Eine grüne Mütze","Eine rote Mütze"]}]}
+      4:{title:"Spie-len im Schnee", pic:"⛄", t:"Le-o hat ei-nen rie-si-gen Schnee-mann ge-baut. Er hat ihm sei-ne al-te li-la Müt-ze auf-ge-setzt. Als Na-se hat er ei-ne Ka-rot-te. Grau-e Stei-ne sind die Knöp-fe. Le-os Wan-gen sind schon ganz rot. Zum Glück sind sei-ne Fin-ger schön warm ge-blie-ben.",
+         q:[{q:"Was ist die Nase vom Schneemann?",a:["Eine Karotte","Ein Stein","Ein Ast"]},{q:"Welche Mütze hat der Schneemann?",a:["Eine lila Mütze","Eine grüne Mütze","Eine rote Mütze"]}]},
+      5:{title:"Mit dem Schlit-ten", pic:"🛷", t:"Han-nes ist su-per-stark. Er zieht die an-de-ren Kin-der auf dem Schlit-ten hin-ter sich her. Na-ne ist vor-hin schon ein-mal vom Schlit-ten ge-pur-zelt. Jetzt hält sie sich gut fest. Ih-re ro-sa Ja-cke ist vol-ler Schnee. Lu-is winkt he-rü-ber. Mi-na sitzt ger-ne in der Mit-te, denn da ist es ku-sche-lig warm. „Noch ein-mal!“, ru-fen al-le.",
+         q:[{q:"Wer zieht den Schlitten?",a:["Hannes","Luis","Mina"]},{q:"Wo sitzt Mina gerne?",a:["In der Mitte","Ganz hinten","Ganz vorne"]}]}
     }
   },
   tiere: {
-    name: "Tiere", icon: "🐸", keys: ["tier","tiere","frosch","hund","katze","kuh","pferd","pony","bauernhof","zoo","pinguin","hase","maus"],
-    words: ["Frosch","Kuh","Hund","Glas","Maus","Zie-ge","Po-ny","Lei-ter","Bau-er","Kat-ze","Hüh-ner","Bau-ern-hof","Wet-ter-frosch","Ka-nin-chen","Pin-gu-in"],
+    name: "Tiere", icon: "🐸", keys: ["tier","tiere","frosch","hund","katze","kuh","pferd","pony","bauernhof","zoo","hase","maus"],
+    words: ["Kuh","Hund","Maus","Glas","Frosch","Zie-ge","Po-ny","Lei-ter","Bau-er","Kat-ze","Hüh-ner","Bau-ern-hof","Wet-ter-frosch","Ka-nin-chen","Pin-gu-in","Frosch-kö-nig"],
     sentences: [
-      {lvl:1,t:"Der Frosch ist grün."},{lvl:1,t:"Die Kuh gibt Milch."},{lvl:1,t:"Nils rei-tet auf dem Po-ny."},{lvl:1,t:"Die Kat-ze schläft."},
-      {lvl:2,t:"Nils ist mit sei-nen El-tern auf ei-nem Bau-ern-hof."},{lvl:2,t:"Im Glas sitzt ein klei-ner Frosch."},
-      {lvl:2,t:"Nils darf die Zie-gen füt-tern."},{lvl:2,t:"Im Glas steht ei-ne klei-ne Lei-ter."},
-      {lvl:3,t:"Wenn die Son-ne scheint, klet-tert der Frosch nach o-ben."},{lvl:3,t:"Bei schlech-tem Wet-ter bleibt er am Bo-den."},
-      {lvl:3,t:"Die Milch di-rekt von der Kuh schmeckt Nils nicht."},{lvl:3,t:"Der Bau-er sagt, der Frosch ist ein Wet-ter-frosch."}
+      {lvl:1,t:"Der Frosch ist grün."},{lvl:1,t:"Die Kuh ist groß."},{lvl:1,t:"Ein Hund bellt."},
+      {lvl:2,t:"Nils rei-tet auf dem Po-ny."},{lvl:2,t:"Die Kuh gibt Milch."},{lvl:2,t:"Im Glas sitzt ein Frosch."},
+      {lvl:3,t:"Nils darf die Zie-gen füt-tern."},{lvl:3,t:"Im Glas steht ei-ne klei-ne Lei-ter."},{lvl:3,t:"Die Hüh-ner pi-cken gel-be Kör-ner."},
+      {lvl:4,t:"Nils ist mit sei-nen El-tern auf ei-nem Bau-ern-hof."},{lvl:4,t:"Bei schlech-tem Wet-ter bleibt der Frosch am Bo-den."},{lvl:4,t:"Der Bau-er sagt, der Frosch ist ein Wet-ter-frosch."},
+      {lvl:5,t:"Wenn die Son-ne scheint, klet-tert der Frosch auf der Lei-ter nach o-ben."},{lvl:5,t:"„Wa-rum hat der Frosch ei-ne Lei-ter?“, fragt Nils neu-gie-rig."},{lvl:5,t:"Auch Frö-sche kön-nen sich mal ir-ren, sagt der Va-ter und lacht."}
     ],
     texts: {
-      1:{title:"Der Frosch im Glas", pic:"🐸", t:"Nils ist auf dem Bau-ern-hof. Da steht ein Glas. Im Glas sitzt ein Frosch.",
-         q:[{q:"Wo sitzt der Frosch?",a:["Im Glas","Auf der Kuh","Im Bett"]}]},
-      2:{title:"Der Frosch im Glas", pic:"🐸", t:"Nils ist auf ei-nem Bau-ern-hof. Er füt-tert die Zie-gen und rei-tet auf dem Po-ny. Im Haus steht ein gro-ßes Glas. Da-rin sitzt ein Frosch. Im Glas steht auch ei-ne klei-ne Lei-ter.",
+      1:{title:"Der Frosch", pic:"🐸", t:"Da ist ein Glas. Im Glas ist ein Frosch. Der Frosch ist grün.", q:[{q:"Wo ist der Frosch?",a:["Im Glas","Auf der Kuh","Im Bett"]}]},
+      2:{title:"Der Frosch im Glas", pic:"🐸", t:"Nils ist auf dem Hof. Da steht ein Glas. Im Glas sitzt ein Frosch. Er hat ei-ne Lei-ter.", q:[{q:"Was hat der Frosch?",a:["Eine Leiter","Einen Ball","Eine Mütze"]}]},
+      3:{title:"Der Frosch im Glas", pic:"🐸", t:"Nils ist auf ei-nem Bau-ern-hof. Er füt-tert die Zie-gen und rei-tet auf dem Po-ny. Im Haus steht ein gro-ßes Glas. Da-rin sitzt ein Frosch. Im Glas steht auch ei-ne klei-ne Lei-ter.",
          q:[{q:"Was steht im Glas?",a:["Eine kleine Leiter","Ein Pony","Eine Kuh"]},{q:"Was füttert Nils?",a:["Die Ziegen","Die Katze","Den Frosch"]}]},
-      3:{title:"Der Frosch im Glas", pic:"🐸", t:"Der klei-ne Nils macht mit sei-nen El-tern Ur-laub auf ei-nem Bau-ern-hof. In der Die-le steht ein gro-ßes Glas. Da-rin sitzt ein Frosch. Im Glas steht auch ei-ne klei-ne Lei-ter. „Wa-rum hat der Frosch ei-ne Lei-ter?“, fragt Nils. Der Bau-er sagt: „Er ist ein Wet-ter-frosch. Wenn es warm wird, klet-tert er nach o-ben.“ A-ber heu-te ist schö-nes Wet-ter und der Frosch sitzt un-ten. Der Va-ter lacht: „Auch Frö-sche kön-nen sich mal ir-ren.“",
+      4:{title:"Der Wet-ter-frosch", pic:"🐸", t:"Nils macht Ur-laub auf ei-nem Bau-ern-hof. Im Haus steht ein gro-ßes Glas. Da-rin sitzt ein Frosch auf ei-ner Lei-ter. Der Bau-er sagt: „Das ist ein Wet-ter-frosch.“ Bei Son-ne klet-tert er nach o-ben. Bei Re-gen bleibt er un-ten.",
+         q:[{q:"Was macht der Frosch bei Sonne?",a:["Er klettert nach oben","Er bleibt unten","Er schläft"]}]},
+      5:{title:"Der Frosch im Glas", pic:"🐸", t:"Der klei-ne Nils macht mit sei-nen El-tern Ur-laub auf ei-nem Bau-ern-hof. In der Die-le steht ein gro-ßes Glas. Da-rin sitzt ein Frosch, und ei-ne klei-ne Lei-ter steht auch da-rin. „Wa-rum hat der Frosch ei-ne Lei-ter?“, fragt Nils. Der Bau-er sagt: „Er ist ein Wet-ter-frosch. Wenn es warm wird, klet-tert er nach o-ben.“ A-ber heu-te ist schö-nes Wet-ter und der Frosch sitzt un-ten. Der Va-ter lacht: „Auch Frö-sche kön-nen sich mal ir-ren.“",
          q:[{q:"Warum sitzt der Frosch mit einer Leiter im Glas?",a:["Er ist ein Wetterfrosch.","Er will weglaufen.","Er wohnt beim Pony."]},
             {q:"Was soll der Frosch bei schönem Wetter machen?",a:["Nach oben klettern","Unten sitzen","Schlafen"]},
             {q:"Was soll der Frosch bei schlechtem Wetter machen?",a:["Am Boden bleiben","Nach oben klettern","Schwimmen"]}]}
@@ -279,37 +304,40 @@ const TOPICS = {
   },
   spielen: {
     name: "Spielen und Basteln", icon: "⚽", keys: ["spielen","spiel","fußball","fussball","ball","basteln","laterne","spielplatz","freunde","sport"],
-    words: ["Ball","Tor","Spiel","Rad","Freun-de","Ja-cke","Pa-pier","Sche-re","Kle-ber","La-ter-ne","Fuß-ball","Spiel-platz","Rut-sche","Schau-kel"],
+    words: ["Ball","Tor","Rad","Spiel","Ja-cke","Pa-pier","Sche-re","Kle-ber","Freun-de","La-ter-ne","Fuß-ball","Spiel-platz","Rut-sche","Schau-kel","Fuß-ball-spiel"],
     sentences: [
-      {lvl:1,t:"Ju-le hat ei-nen Ball."},{lvl:1,t:"Der Ball ist rund."},{lvl:1,t:"Pa-pa hat Zeit."},{lvl:1,t:"Wir spie-len zu-sam-men."},
-      {lvl:2,t:"Ju-le und Pa-pa bas-teln ei-ne La-ter-ne."},{lvl:2,t:"Sie ho-len Pa-pier, Sche-re und Kle-ber."},
-      {lvl:2,t:"Auf dem Spiel-platz gibt es ei-ne lan-ge Rut-sche."},{lvl:2,t:"Ben schießt den Ball ins Tor."},
-      {lvl:3,t:"Pa-pa legt die Zei-tung weg und hat Zeit für Ju-le."},{lvl:3,t:"Die La-ter-ne leuch-tet hell in der Nacht."},
-      {lvl:3,t:"Auf der Schau-kel fliegt Ben hoch in die Luft."},{lvl:3,t:"Am En-de ist es die schöns-te La-ter-ne der Welt."}
+      {lvl:1,t:"Der Ball ist rund."},{lvl:1,t:"Ben hat ein Rad."},{lvl:1,t:"Ju-le lacht."},
+      {lvl:2,t:"Ju-le hat ei-nen Ball."},{lvl:2,t:"Pa-pa hat jetzt Zeit."},{lvl:2,t:"Wir spie-len zu-sam-men."},
+      {lvl:3,t:"Ju-le und Pa-pa bas-teln ei-ne La-ter-ne."},{lvl:3,t:"Sie ho-len Pa-pier, Sche-re und Kle-ber."},{lvl:3,t:"Ben schießt den Ball ins Tor."},
+      {lvl:4,t:"Auf dem Spiel-platz gibt es ei-ne lan-ge Rut-sche."},{lvl:4,t:"Pa-pa legt die Zei-tung weg und hat Zeit für Ju-le."},{lvl:4,t:"Auf der Schau-kel fliegt Ben hoch in die Luft."},
+      {lvl:5,t:"Am En-de ist es die schöns-te La-ter-ne der gan-zen Welt."},{lvl:5,t:"„Komm, wir spie-len Fuß-ball!“, ruft Ju-le fröh-lich."},{lvl:5,t:"Nach dem Spie-len sind Ben und Ju-le mü-de, a-ber glück-lich."}
     ],
     texts: {
-      1:{title:"Der Ball", pic:"⚽", t:"Ju-le hat ei-nen Ball. Ben kommt da-zu. Sie spie-len zu-sam-men.",
-         q:[{q:"Was hat Jule?",a:["Einen Ball","Eine Laterne","Ein Rad"]}]},
-      2:{title:"Die La-ter-ne", pic:"🏮", t:"Ju-le will ei-ne La-ter-ne bas-teln. Pa-pa hat Zeit. Sie ho-len Pa-pier, Sche-re und Kle-ber. Dann bas-teln sie zu-sam-men. Die La-ter-ne ist sehr schön.",
+      1:{title:"Der Ball", pic:"⚽", t:"Ju-le hat ei-nen Ball. Ben kommt. Sie spie-len.", q:[{q:"Was hat Jule?",a:["Einen Ball","Eine Laterne","Ein Rad"]}]},
+      2:{title:"Der Ball", pic:"⚽", t:"Ju-le hat ei-nen Ball. Ben kommt da-zu. Sie spie-len zu-sam-men. Der Ball ist rot.", q:[{q:"Wer kommt dazu?",a:["Ben","Papa","Oma"]}]},
+      3:{title:"Die La-ter-ne", pic:"🏮", t:"Ju-le will ei-ne La-ter-ne bas-teln. Pa-pa hat Zeit. Sie ho-len Pa-pier, Sche-re und Kle-ber. Dann bas-teln sie zu-sam-men. Die La-ter-ne ist sehr schön.",
          q:[{q:"Was basteln Jule und Papa?",a:["Eine Laterne","Einen Ball","Ein Haus"]},{q:"Wer hat Zeit?",a:["Papa","Ben","Oma"]}]},
-      3:{title:"Auf dem Spiel-platz", pic:"🛝", t:"Ben und Ju-le sind auf dem Spiel-platz. Zu-erst rut-schen sie die lan-ge Rut-sche hi-nun-ter. Dann geht Ben zur Schau-kel. Er schwingt hoch in die Luft. Ju-le holt ih-ren Ball. „Komm, wir spie-len Fuß-ball!“, ruft sie. Ben schießt. Der Ball fliegt ins Tor. Die bei-den la-chen.",
-         q:[{q:"Wer schießt den Ball ins Tor?",a:["Ben","Jule","Papa"]},{q:"Wo sind Ben und Jule?",a:["Auf dem Spielplatz","Im Zoo","In der Schule"]}]}
+      4:{title:"Auf dem Spiel-platz", pic:"🛝", t:"Ben und Ju-le sind auf dem Spiel-platz. Zu-erst rut-schen sie die lan-ge Rut-sche hi-nun-ter. Dann geht Ben zur Schau-kel. Er schwingt hoch in die Luft. Ju-le holt ih-ren Ball. Ben schießt ihn ins Tor.",
+         q:[{q:"Wer schießt den Ball ins Tor?",a:["Ben","Jule","Papa"]},{q:"Wo sind Ben und Jule?",a:["Auf dem Spielplatz","Im Zoo","In der Schule"]}]},
+      5:{title:"Auf dem Spiel-platz", pic:"🛝", t:"Ben und Ju-le sind auf dem Spiel-platz. Zu-erst rut-schen sie die lan-ge Rut-sche hi-nun-ter. Dann geht Ben zur Schau-kel und schwingt hoch in die Luft. Ju-le holt ih-ren Ball. „Komm, wir spie-len Fuß-ball!“, ruft sie. Ben schießt, und der Ball fliegt ins Tor. Die bei-den la-chen. Nach dem Spie-len sind sie mü-de, a-ber glück-lich.",
+         q:[{q:"Was ruft Jule?",a:["Komm, wir spielen Fußball!","Ich will nach Hause!","Wo ist die Rutsche?"]},{q:"Wie sind die beiden nach dem Spielen?",a:["Müde, aber glücklich","Traurig","Wütend"]}]}
     }
   }
 };
 
-/* Piktogramme zu Wörtern (Bild erscheint nach dem richtigen Lesen, damit nicht geraten wird) */
 const PICTO = {
   schal:"🧣", eis:"🧊", schnee:"❄️", kalt:"🥶", knopf:"🔘", ast:"🌿", mütze:"🧢", suppe:"🍲", kugel:"⚪", stiefel:"🥾", frieren:"🥶",
-  schlitten:"🛷", schneemann:"⛄", handschuhe:"🧤", schneeflocke:"❄️", karotte:"🥕", winterstiefel:"🥾", schlittschuhe:"⛸️",
+  schlitten:"🛷", schneemann:"⛄", handschuhe:"🧤", schneeflocke:"❄️", karotte:"🥕", winterstiefel:"🥾", schlittschuhe:"⛸️", schneeballschlacht:"❄️",
   frosch:"🐸", kuh:"🐄", hund:"🐕", glas:"🫙", maus:"🐭", ziege:"🐐", pony:"🐴", leiter:"🪜", bauer:"👨‍🌾", katze:"🐈", hühner:"🐔",
-  bauernhof:"🚜", wetterfrosch:"🐸", kaninchen:"🐇", pinguin:"🐧", ball:"⚽", tor:"🥅", spiel:"🎲", rad:"🚲", freunde:"🧑‍🤝‍🧑",
-  jacke:"🧥", papier:"📄", schere:"✂️", kleber:"🧴", laterne:"🏮", fußball:"⚽", spielplatz:"🛝", rutsche:"🛝", schaukel:"🎠",
+  bauernhof:"🚜", wetterfrosch:"🐸", kaninchen:"🐇", pinguin:"🐧", froschkönig:"🐸", ball:"⚽", tor:"🥅", spiel:"🎲", rad:"🚲", freunde:"🧑‍🤝‍🧑",
+  jacke:"🧥", papier:"📄", schere:"✂️", kleber:"🧴", laterne:"🏮", fußball:"⚽", spielplatz:"🛝", rutsche:"🛝", schaukel:"🎠", fußballspiel:"⚽",
   dose:"🥫", bär:"🐻", puppe:"🪆", biene:"🐝", sonne:"☀️", mond:"🌙", stern:"⭐", blume:"🌸", baum:"🌳", haus:"🏠", auto:"🚗"
 };
 const pictoFor = w => PICTO[w.toLowerCase()] || "";
 
-const DIAG = { words:["Ball","Do-se","Bär","Pup-pe","Bie-ne","Hund"], sentence:"Der Hund spielt im Schnee." };
+/* Diagnose: 6 Wörter, dann 3 Sätze (Feedback: mehr Aussagekraft) */
+const DIAG = { words:["Ball","Do-se","Bär","Pup-pe","Bie-ne","Hund"],
+  sentences:[{t:"Der Hund spielt im Schnee.", pic:"🐕"},{t:"Die Bie-ne fliegt zur Blu-me.", pic:"🐝"},{t:"Ma-ma kocht ei-ne hei-ße Sup-pe.", pic:"🍲"}] };
 
 const FANTASY = [
   ["Mond-Eule","🦉"],["Stern-Katze","🐱"],["Blitz-Hase","🐰"],["Wolken-Bär","🐻"],["Sonnen-Igel","🦔"],["Funkel-Fisch","🐟"],
@@ -318,21 +346,23 @@ const FANTASY = [
 const NAME_ICONS = [["katze","🐱"],["hase","🐰"],["bär","🐻"],["igel","🦔"],["fisch","🐟"],["frosch","🐸"],["adler","🦅"],["pony","🐴"],["pferd","🐴"],
   ["panda","🐼"],["löwe","🦁"],["biene","🐝"],["eule","🦉"],["drache","🐉"],["dino","🦖"],["hund","🐶"],["stern","⭐"],["blitz","⚡"],["mond","🌙"],["sonne","☀️"],["einhorn","🦄"],["tiger","🐯"]];
 
-/* Themen, die nicht vorkommen dürfen (Systemprompt Abschnitt 5 und 9) */
 const SENSITIVE = /\b(tod|tot|tote[nr]?|sterben|stirbt|gestorben|töten|tötet|mord|mörder|waffen?|pistole|gewehr|blut|krieg|bombe|sex|nackt|drogen?|alkohol|bier|wein|schnaps|zigarette|rauchen|krankheit|krebs|leiche|horror|selbstmord)\b/i;
 
 /* ---------------- Daten / Speichern ---------------- */
 const KEY = "lesefuchs.v1";
-function defaultSettings(){ return {rate:0.9, voiceURI:"", mode:"auto", subtitles:false, showHeard:false,
-  azureKey:"", azureRegion:"westeurope", azFail:50, azUnsure:70, ttsEngine:"auto", azVoice:"de-DE-SeraphinaMultilingualNeural",
+function defaultSettings(){ return {rate:0.9, voiceURI:"", mode:"azure", subtitles:false, showHeard:false,
+  azureKey:"", azureRegion:"westeurope", azFail:50, azUnsure:70,
+  ttsEngine:"", azVoice:"de-DE-SeraphinaMultilingualNeural", elKey:"", elVoice:"hSzY2zmYNQPukJaIll7k",
   aiKey:"", aiOn:true}; }
-function defaultData(){ return {v:2, settings:defaultSettings(), children:[], custom:null}; }
+function defaultData(){ return {v:3, settings:defaultSettings(), children:[], custom:null}; }
 function migrate(d){
   d.settings = Object.assign(defaultSettings(), d.settings || {});
-  if(d.settings.mode === "confirm") d.settings.mode = "auto";           // Bestätigungsmodus entfernt (Feedback)
+  if(["confirm","observe"].includes(d.settings.mode)) d.settings.mode = "auto";
   if(d.settings.mode === "azureconfirm") d.settings.mode = "azure";
+  if(d.settings.ttsEngine === "auto") d.settings.ttsEngine = "";
   if(d.custom && d.custom.words && typeof d.custom.words[0] === "string") d.custom.words = d.custom.words.map(w => ({w, pic:""}));
-  d.v = 2; return d;
+  if((d.v || 1) < 3) for(const c of d.children){ c.level = ({1:2, 2:3, 3:4})[c.level] || 3; } // 3 → 5 Stufen
+  d.v = 3; return d;
 }
 function loadData(){
   try{ const d = JSON.parse(localStorage.getItem(KEY)); if(d && Array.isArray(d.children)) return migrate(d); }catch(e){}
@@ -352,6 +382,7 @@ const plain = s => s.replace(/(\p{L})-(?=\p{L})/gu, "$1");
 const norm = s => s.toLowerCase().replace(/ß/g,"ss").replace(/[^\p{L}\p{N}]/gu,"");
 const hasAzure = () => !!DATA.settings.azureKey;
 const hasAI = () => !!(DATA.settings.aiKey && DATA.settings.aiOn);
+const clampLvl = l => Math.max(1, Math.min(5, l));
 
 function parse(text){
   return text.trim().split(/\s+/).map(raw => {
@@ -362,9 +393,36 @@ function parse(text){
   });
 }
 const isMultiSyll = tok => tok.sylls.length > 1;
-function graphemes(w){ return w.match(/sch|ch|ck|ei|ie|eu|äu|au|qu|pf|ng|[\s\S]/gi) || [w]; }
-/* Segmente eines Wortes: Grapheme mit Silbennummer (Basis für Markierung und Silbenfarben) */
+function graphemes(w){ return w.match(/sch|ch|ck|ei|ai|ie|eu|äu|au|qu|pf|ng|tz|[\s\S]/gi) || [w]; }
 function segs(tok){ return tok.sylls.flatMap((s, si) => graphemes(s).map(g => ({g, si}))); }
+
+/* ---------------- Laute (für „Ich lese dir die Laute vor“) ---------------- */
+const VOWELS = /^(a|e|i|o|u|ä|ö|ü|y|ie|ei|ai|au|eu|äu)$/i;
+const PLOSIVES = /^(b|d|g|k|p|t|ck|qu|z|tz|x)$/i;
+/* IPA für Azure (genaue Einzellaute) */
+const IPA = {a:"aː",e:"eː",i:"iː",o:"oː",u:"uː","ä":"ɛː","ö":"øː","ü":"yː",y:"yː",ie:"iː",ei:"aɪ",ai:"aɪ",au:"aʊ",eu:"ɔʏ","äu":"ɔʏ",
+  m:"mː",n:"nː",l:"lː",r:"ʁ",s:"sː","ß":"sː",f:"fː",v:"fː",w:"vː",h:"h",sch:"ʃː",ch:"çː",j:"j",ng:"ŋ",
+  b:"bə",d:"də",g:"ɡə",k:"kə",p:"pə",t:"tə",ck:"kə",z:"tsə",tz:"tsə",x:"ksə",qu:"kvə",pf:"pfə"};
+/* Annäherung für ElevenLabs und Browserstimme: Dauerlaute gedehnt, Verschlusslaute mit dem folgenden Vokal */
+const SOUNDTXT = {a:"aaa",e:"eee",i:"iii",o:"ooo",u:"uuu","ä":"äää","ö":"ööö","ü":"üüü",y:"üüü",ie:"iii",ei:"ei",ai:"ai",au:"au",eu:"eu","äu":"eu",
+  m:"mmm",n:"nnn",l:"lll",r:"rrr",s:"sss","ß":"sss",f:"fff",v:"fff",w:"www",h:"hhh",sch:"schhh",ch:"chhh",j:"jjj",ng:"ng"};
+/* Laut-Einheiten: Verschlusslaut + folgender Vokal werden zusammen gesprochen (z. B. „Do“ in „Dose“) */
+function soundUnits(tok){
+  const S = segs(tok), out = [];
+  for(let i = 0; i < S.length; i++){
+    const g = S[i].g.toLowerCase();
+    if(PLOSIVES.test(g) && S[i+1] && VOWELS.test(S[i+1].g)){ out.push({idx:[i, i+1], gs:[g, S[i+1].g.toLowerCase()]}); i++; }
+    else out.push({idx:[i], gs:[g]});
+  }
+  return out;
+}
+function unitText(u, last){
+  if(u.gs.length === 2) return u.gs.join("");
+  if(last && u.gs[0] === "e") return "e";                     // Endungs-e kurz (wie in „Dose“)                 // „do“, „ba“
+  const g = u.gs[0];
+  return SOUNDTXT[g] || (g + "e");                             // einzelner Verschlusslaut: mit kurzem e
+}
+function unitIPA(u){ return u.gs.length === 2 ? (IPA[u.gs[0]] || "").replace(/ə$/, "") + (IPA[u.gs[1]] || u.gs[1]) : (IPA[u.gs[0]] || u.gs[0]); }
 
 /* ---------------- Audio: Freischalten auf dem iPad ---------------- */
 const AUDIO = new Audio();
@@ -378,14 +436,14 @@ function silentWavURL(){
   return URL.createObjectURL(new Blob([b], {type:"audio/wav"}));
 }
 let audioUnlocked = false;
-document.addEventListener("pointerup", function unlock(){
+document.addEventListener("pointerup", function(){
   if(audioUnlocked) return; audioUnlocked = true;
   try{ AUDIO.src = silentWavURL(); AUDIO.play().catch(()=>{}); }catch(e){}
   if(window.speechSynthesis && !FAST){ try{ const u = new SpeechSynthesisUtterance(" "); u.volume = 0; speechSynthesis.speak(u); }catch(e){} }
 }, true);
 
 /* ---------------- Azure SDK laden ---------------- */
-let azureBroken = false, azureTtsBroken = false, azureLoading = null;
+let azureBroken = false, azureLoading = null;
 function loadScript(src){
   return new Promise(res => { const s = document.createElement("script"); s.src = src; s.onload = () => res(true); s.onerror = () => res(false); document.head.appendChild(s); });
 }
@@ -401,8 +459,17 @@ function azureConfig(){
   return cfg;
 }
 
-/* ---------------- Sprachausgabe ---------------- */
+/* =====================================================================
+   SPRACHAUSGABE
+   Drei Wege, in dieser Reihenfolge (einstellbar im Lehrkraftbereich):
+   1. ElevenLabs (natürliche Prosodie: Stimme sinkt am Satzende, steigt bei Fragen und Ausrufen) – Schlüssel im Lehrkraftbereich
+   2. Azure Neural TTS – mit Azure-Schlüssel
+   3. Browserstimme (Apple/Google) – immer verfügbar, klingt am wenigsten natürlich
+   Jeder Satz wird nur einmal erzeugt und dann auf dem Gerät zwischengespeichert.
+   ===================================================================== */
 let lastSpoken = null, voice = null, speaking = false;
+const TTS_BROKEN = {eleven:false, azure:false};
+let ttsLastError = "", ttsLastEngine = "";
 const synth = window.speechSynthesis;
 function pickVoice(){
   if(!synth) return;
@@ -412,30 +479,69 @@ function pickVoice(){
 }
 if(synth){ pickVoice(); synth.onvoiceschanged = pickVoice; }
 
-const useAzureTTS = () => hasAzure() && !azureTtsBroken && DATA.settings.ttsEngine !== "browser" && !!window.SpeechSDK && !FAST;
-const ttsCache = new Map();
-function escXml(s){ return s.replace(/[<>&'"]/g, c => ({"<":"&lt;",">":"&gt;","&":"&amp;","'":"&apos;",'"':"&quot;"}[c])); }
-function azureSSML(parts, rate){
-  const pct = Math.round((rate - 1) * 100);
-  const body = parts.map(escXml).join('<break time="450ms"/>');
-  return `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="de-DE"><voice name="${DATA.settings.azVoice}"><prosody rate="${pct >= 0 ? "+" : ""}${pct}%">${body}</prosody></voice></speak>`;
+function engineOrder(){
+  const S = DATA.settings;
+  const pref = S.ttsEngine || (S.elKey ? "eleven" : (S.azureKey ? "azure" : "browser"));
+  const order = [pref, "eleven", "azure", "browser"].filter((e, i, a) => a.indexOf(e) === i);
+  return order.filter(e => e === "browser" || (e === "eleven" && S.elKey && !TTS_BROKEN.eleven) || (e === "azure" && S.azureKey && !TTS_BROKEN.azure));
 }
-function azureAudio(parts, rate){
-  const key = DATA.settings.azVoice + "|" + rate + "|" + parts.join("·");
-  if(ttsCache.has(key)) return Promise.resolve(ttsCache.get(key));
-  return new Promise((resolve, reject) => {
-    const SDK = window.SpeechSDK;
-    const cfg = azureConfig();
+
+/* Zwischenspeicher: im Speicher und dauerhaft im Cache des Browsers (spart Kosten und Wartezeit) */
+const memCache = new Map();
+async function cacheKey(s){
+  try{ const h = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(s)); return [...new Uint8Array(h)].map(b => b.toString(16).padStart(2,"0")).join(""); }
+  catch(e){ let h = 0; for(const c of s) h = (h*31 + c.charCodeAt(0)) | 0; return "h" + h; }
+}
+async function cachedAudio(id, make){
+  if(memCache.has(id)) return memCache.get(id);
+  const key = "https://lesefuchs.tts/" + await cacheKey(id);
+  let blob = null;
+  try{ if(window.caches){ const c = await caches.open("lesefuchs-tts"); const r = await c.match(key); if(r) blob = await r.blob(); } }catch(e){}
+  if(!blob){
+    blob = await make();
+    try{ if(window.caches){ const c = await caches.open("lesefuchs-tts"); await c.put(key, new Response(blob, {headers:{"Content-Type": blob.type || "audio/mpeg"}})); } }catch(e){}
+  }
+  const url = URL.createObjectURL(blob);
+  memCache.set(id, url);
+  return url;
+}
+
+const EL_VOICES = [["hSzY2zmYNQPukJaIll7k","Carlotta – warm, ausdrucksvoll (Erzählstimme im Lesebegleiter)"],["7Nj1UduP6iY6hWpEDibS","Bibi Blume – fröhlich (Einhorn im Lesebegleiter)"],
+  ["VD1if7jDVYtAKs4P0FIY","Milly Maple – freundlich (Fee im Lesebegleiter)"],["DsJNFaZXbVnwO9Nycgo3","Barnaby Bunny – verspielt (Hund im Lesebegleiter)"],
+  ["tqsaTjde7edL1GHtFchL","Ben Smile – fröhlich, männlich (Löwe im Lesebegleiter)"],["qUshSPhEV0CeAvEdLFJq","Waldfried – tief, gemütlich (Drache im Lesebegleiter)"]];
+async function elevenAudio(text, rate){
+  const S = DATA.settings;
+  const speed = Math.max(0.7, Math.min(1.2, rate + 0.05));
+  return cachedAudio(`el|${S.elVoice}|${speed}|${text}`, async () => {
+    const r = await fetch(`https://api.elevenlabs.io/v1/text-to-speech/${encodeURIComponent(S.elVoice)}?output_format=mp3_44100_64`, {
+      method:"POST", headers:{"xi-api-key": S.elKey, "Content-Type":"application/json", "Accept":"audio/mpeg"},
+      body: JSON.stringify({text, model_id:"eleven_multilingual_v2", language_code:"de",
+        voice_settings:{stability:0.45, similarity_boost:0.8, style:0.35, use_speaker_boost:true, speed}})
+    });
+    if(!r.ok){ const t = await r.text().catch(()=>""); throw new Error("ElevenLabs " + r.status + " " + t.slice(0, 120)); }
+    return await r.blob();
+  });
+}
+function escXml(s){ return s.replace(/[<>&'"]/g, c => ({"<":"&lt;",">":"&gt;","&":"&amp;","'":"&apos;",'"':"&quot;"}[c])); }
+function azureSSMLBody(text, parts, ipa){
+  if(ipa) return ipa.map(p => `<phoneme alphabet="ipa" ph="${escXml(p)}">a</phoneme>`).join('<break time="550ms"/>');
+  if(parts) return parts.map(escXml).join('<break time="450ms"/>');
+  return escXml(text);
+}
+async function azureAudio(text, rate, parts, ipa){
+  if(!(await loadAzure())) throw new Error("Azure-SDK nicht geladen");
+  const S = DATA.settings, pct = Math.round((rate - 1) * 100);
+  const ssml = `<speak version="1.0" xmlns="http://www.w3.org/2001/10/synthesis" xml:lang="de-DE"><voice name="${S.azVoice}"><prosody rate="${pct >= 0 ? "+" : ""}${pct}%">${azureSSMLBody(text, parts, ipa)}</prosody></voice></speak>`;
+  return cachedAudio(`az|${S.azVoice}|${ssml}`, () => new Promise((resolve, reject) => {
+    const SDK = window.SpeechSDK, cfg = azureConfig();
     cfg.speechSynthesisOutputFormat = SDK.SpeechSynthesisOutputFormat.Audio24Khz48KBitRateMonoMp3;
     const s = new SDK.SpeechSynthesizer(cfg, null);
-    s.speakSsmlAsync(azureSSML(parts, rate), r => {
+    s.speakSsmlAsync(ssml, r => {
       s.close();
-      if(r.reason === SDK.ResultReason.SynthesizingAudioCompleted){
-        const url = URL.createObjectURL(new Blob([r.audioData], {type:"audio/mpeg"}));
-        ttsCache.set(key, url); resolve(url);
-      } else reject(new Error(r.errorDetails || "TTS"));
+      if(r.reason === SDK.ResultReason.SynthesizingAudioCompleted) resolve(new Blob([r.audioData], {type:"audio/mpeg"}));
+      else reject(new Error("Azure-Stimme: " + (r.errorDetails || "Fehler")));
     }, err => { try{ s.close(); }catch(e){} reject(new Error(String(err))); });
-  });
+  }));
 }
 function playURL(url, maxMs){
   return new Promise(resolve => {
@@ -452,14 +558,15 @@ function speakBrowser(text, rate){
     if(!synth || FAST){ setTimeout(fin, FAST ? 20 : est * 0.8); return; }
     try{
       const u = new SpeechSynthesisUtterance(text);
-      u.lang = "de-DE"; if(voice) u.voice = voice; u.rate = rate; u.pitch = 1.05;
+      if(voice){ u.voice = voice; u.lang = voice.lang; } else u.lang = "de-DE";   // iPad: Stimme greift nur, wenn lang zur Stimme passt
+      u.rate = rate; u.pitch = 1.1;
       u.onend = fin; u.onerror = fin;
       if(synth.speaking || synth.pending){ synth.cancel(); setTimeout(() => synth.speak(u), 120); } else synth.speak(u);
       setTimeout(fin, est);
     }catch(e){ setTimeout(fin, est * 0.8); }
   });
 }
-/* opts: rate, parts (Silben mit Pause), noRemember */
+/* opts: rate, parts (Silben mit Pause), units (Laute), noRemember */
 async function speak(text, opts = {}){
   const clean = text.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "").trim();
   if(!opts.noRemember) lastSpoken = {text: clean, opts};
@@ -467,10 +574,24 @@ async function speak(text, opts = {}){
   const fox = $("#fox"); fox.classList.add("talking"); speaking = true; refreshControls();
   const rate = opts.rate || DATA.settings.rate;
   try{
-    if(useAzureTTS()){
-      try{ const url = await azureAudio(opts.parts || [clean], rate); await playURL(url, clean.length * 120 + 6000); }
-      catch(e){ azureTtsBroken = true; updateStatus("Azure-Stimme nicht verfügbar – Browserstimme"); await speakBrowser(opts.parts ? opts.parts.join(" … ") : clean, rate); }
-    } else await speakBrowser(opts.parts ? opts.parts.join(" … ") : clean, rate);
+    for(const eng of (FAST ? ["browser"] : engineOrder())){
+      try{
+        if(eng === "eleven"){
+          const t = opts.units ? opts.units.map(x => unitText(x, opts.unitLast)).join(" … ") : (opts.parts ? opts.parts.join(" … ") : clean);
+          await playURL(await elevenAudio(t, rate), clean.length * 120 + 8000);
+        } else if(eng === "azure"){
+          const ipa = opts.units ? opts.units.map(unitIPA) : null;
+          await playURL(await azureAudio(clean, rate, opts.parts, ipa), clean.length * 120 + 8000);
+        } else {
+          await speakBrowser(opts.units ? opts.units.map(x => unitText(x, opts.unitLast)).join(" … ") : (opts.parts ? opts.parts.join(" … ") : clean), rate);
+        }
+        ttsLastEngine = eng;
+        break;
+      }catch(e){
+        TTS_BROKEN[eng] = true; ttsLastError = String(e.message || e);
+        updateStatus((eng === "eleven" ? "ElevenLabs" : "Azure") + "-Stimme gerade nicht verfügbar");
+      }
+    }
   } finally {
     fox.classList.remove("talking"); speaking = false; refreshControls();
     await sleep(150);
@@ -478,17 +599,23 @@ async function speak(text, opts = {}){
 }
 async function say(...lines){ for(const l of lines) await speak(l); }
 
-/* ---------------- Spracherkennung ---------------- */
+/* =====================================================================
+   SPRACHERKENNUNG
+   Azure (Pronunciation Assessment) ist am genauesten. Ohne Azure: Browser-Erkennung.
+   Kein Erwachsenen-Modus mehr: Fällt die Erkennung aus, versucht die App es erneut,
+   wechselt ggf. zu Azure und liest sonst ohne Auswertung weiter.
+   ===================================================================== */
 const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-let srBroken = false;
+let srFails = 0, srLastError = "";
+const srUsable = () => SR && srFails < 3;
 function recMode(){
   const m = DATA.settings.mode;
-  if(m === "azure" && hasAzure() && !azureBroken) return "azure";
-  if(m !== "observe" && SR && !srBroken) return "auto";
-  if(m === "azure" && SR && !srBroken) return "auto";
-  return "observe";
+  if(hasAzure() && !azureBroken && (m === "azure" || !srUsable())) return "azure";
+  if(srUsable()) return "auto";
+  if(hasAzure() && !azureBroken) return "azure";
+  return "none";
 }
-const canHear = () => recMode() !== "observe";
+const canHear = () => recMode() !== "none";
 const TAIL_MS = 900; // nach „Fertig“ noch kurz weiter hören, damit das letzte Wort nicht abgeschnitten wird
 
 let listening = false, stopListening = null;
@@ -503,16 +630,18 @@ function setListeningUI(on){
 }
 function showHeard(h){ $("#heard").textContent = DATA.settings.showHeard && h ? "Erkannt: „" + h + "“" : ""; }
 
-/* Browser-Erkennung, gemeinsam für Lesen und freies Sprechen. Ergebnis: {text, timing} */
-function browserListen(onBroken){
+/* Browser-Erkennung. Ergebnis: {text, timing} oder {error} */
+function browserListen(){
   return new Promise(resolve => {
     let finalText = "", interim = "", gotAny = false, ended = false, stopping = false, silenceT = null, startT = null;
     let tFirst = 0, tLast = 0, pauses = 0;
     const rec = new SR();
     rec.lang = "de-DE"; rec.continuous = true; rec.interimResults = true; rec.maxAlternatives = 1;
-    const finish = () => {
+    const finish = (err) => {
       if(ended) return; ended = true; clearTimeout(silenceT); clearTimeout(startT);
       setListeningUI(false); stopListening = null;
+      if(err) return resolve({error: err});
+      srFails = 0;
       const text = (finalText + " " + interim).trim();
       showHeard(text);
       resolve({text, timing: gotAny ? {secs: Math.max(0.5, (tLast - tFirst)/1000 + 0.6), pauses} : null});
@@ -522,7 +651,7 @@ function browserListen(onBroken){
       $("#micLabel").textContent = "…";
       await sleep(TAIL_MS);
       try{ rec.stop(); }catch(e){ finish(); }
-      setTimeout(finish, 2000); // spätestens dann auswerten
+      setTimeout(() => finish(), 2000);
     };
     stopListening = stop;
     startT = setTimeout(() => { if(!gotAny) stop(); }, 20000);
@@ -538,23 +667,21 @@ function browserListen(onBroken){
     };
     rec.onerror = ev => {
       if(["not-allowed","service-not-allowed","network","audio-capture"].includes(ev.error)){
-        srBroken = true; updateStatus("Spracherkennung nicht verfügbar (" + ev.error + ")");
-        ended = true; clearTimeout(silenceT); clearTimeout(startT); setListeningUI(false); stopListening = null;
-        onBroken();
+        srFails++; srLastError = ev.error; finish(ev.error);
       }
     };
     rec.onend = () => { if(ended) return; if(stopping) return finish(); try{ rec.start(); }catch(e){ finish(); } };
-    try{ setListeningUI(true); rec.start(); }catch(e){ srBroken = true; ended = true; setListeningUI(false); onBroken(); }
+    try{ setListeningUI(true); rec.start(); }catch(e){ srFails++; srLastError = "start"; finish("start"); }
   });
 }
 
-/* Azure: freies Sprechen (ohne Bewertung) oder Lesen mit Pronunciation Assessment (refText) */
-function azureListen(refText, onBroken){
+/* Azure: freies Sprechen (refText leer) oder Lesen mit Pronunciation Assessment. Ergebnis: {text, segments} oder {error} */
+function azureListen(refText){
   return new Promise(async resolve => {
     const ok = await loadAzure(); const SDK = window.SpeechSDK;
-    const broken = msg => { azureBroken = true; updateStatus("Azure nicht verfügbar (" + msg + ")"); setListeningUI(false); stopListening = null; onBroken(); };
+    const broken = msg => { azureBroken = true; srLastError = "Azure: " + msg; updateStatus("Azure gerade nicht verfügbar"); setListeningUI(false); stopListening = null; resolve({error: msg}); };
     if(!ok || !SDK) return broken("SDK nicht geladen");
-    let rec, ended = false, stopping = false, gotAny = false, silenceT = null, startT = null, failed = false;
+    let rec, ended = false, stopping = false, gotAny = false, silenceT = null, startT = null;
     const segments = [], texts = [];
     try{
       const cfg = azureConfig();
@@ -576,7 +703,7 @@ function azureListen(refText, onBroken){
     };
     rec.canceled = (s, e) => {
       if(e.reason === SDK.CancellationReason.Error && !ended){
-        ended = true; failed = true; clearTimeout(silenceT); clearTimeout(startT); try{ rec.close(); }catch(err){}
+        ended = true; clearTimeout(silenceT); clearTimeout(startT); try{ rec.close(); }catch(err){}
         broken((e.errorDetails || "Fehler").slice(0, 80));
       }
     };
@@ -584,45 +711,49 @@ function azureListen(refText, onBroken){
       if(stopping || ended) return; stopping = true; clearTimeout(silenceT); clearTimeout(startT);
       $("#micLabel").textContent = "…";
       await sleep(TAIL_MS);
-      const done = () => { if(ended) return; ended = true; try{ rec.close(); }catch(e){} setListeningUI(false); stopListening = null; if(!failed) resolve({text: texts.join(" ").trim(), segments}); };
+      const done = () => { if(ended) return; ended = true; try{ rec.close(); }catch(e){} setListeningUI(false); stopListening = null; resolve({text: texts.join(" ").trim(), segments}); };
       try{ rec.stopContinuousRecognitionAsync(done, done); }catch(e){ done(); }
     }
     stopListening = stop;
     setListeningUI(true);
     startT = setTimeout(() => { if(!gotAny) stop(); }, 20000);
-    rec.startContinuousRecognitionAsync(() => {}, err => { if(!ended){ ended = true; failed = true; broken(String(err).slice(0, 80)); } });
+    rec.startContinuousRecognitionAsync(() => {}, err => { if(!ended){ ended = true; broken(String(err).slice(0, 80)); } });
   });
 }
 
-/* Freies Sprechen: Text oder null (keine Erkennung verfügbar) */
-async function listenFree(){
-  const mode = recMode();
-  if(mode === "observe") return null;
-  if(mode === "azure"){
-    const r = await new Promise(res => azureListen(null, () => res(null)).then(res));
-    if(r){ showHeard(r.text); return r.text; }
-    if(!canHear()) return null;
+/* Hörversuch mit automatischem Wiederholen und Wechsel des Dienstes. Ergebnis wie oben oder {none:true} */
+async function listenRobust(refText){
+  for(let attempt = 0; attempt < 3; attempt++){
+    const mode = recMode();
+    if(mode === "none") return {none:true};
+    const r = mode === "azure" ? await azureListen(refText) : await browserListen();
+    if(!r.error) return Object.assign(r, {mode});
+    if(attempt === 0 && !FAST){ await speak("Einen Moment, ich höre noch einmal hin. Tipp bitte noch einmal auf das Mikrofon, wenn du so weit bist.", {noRemember:true}); }
+    if(recMode() === "none") break;
+    await sleepUntilTap();
   }
-  const b = await new Promise(res => browserListen(() => res(null)).then(res));
-  return b ? b.text : null;
+  return {none:true};
+}
+function sleepUntilTap(){ return new Promise(r => { allowed = new Set(["read"]); refreshControls(); actionResolver = () => { actionResolver = null; allowed = new Set(); refreshControls(); r(); }; }); }
+
+/* Freies Sprechen: Text, "" (nichts gehört) oder null (keine Erkennung) */
+async function listenFree(){
+  const r = await listenRobust(null);
+  if(r.none) return null;
+  showHeard(r.text); return r.text;
 }
 
-/* Lesen erfassen. Ergebnis: {silent} | {heard, timing, azure?} | {judged} */
+/* Lesen erfassen. Ergebnis: {silent} | {heard, timing, azure?} | {unassessed} */
 async function capture(tokens){
-  const mode = recMode();
-  if(mode === "azure"){
-    const ref = tokens.map(t => t.pre + t.word + t.post).join(" ");
-    const r = await new Promise(res => azureListen(ref, () => res(null)).then(res));
-    if(r) return azureResult(r);
+  const ref = tokens.map(t => t.pre + t.word + t.post).join(" ");
+  const r = await listenRobust(recMode() === "azure" ? ref : null);
+  if(r.none){
+    // Ohne Spracherkennung: weiterlesen ohne Auswertung (keine Erwachsenen-Bestätigung)
+    if(r.mode === undefined){ setListeningUI(true); await new Promise(res => { stopListening = () => { setListeningUI(false); stopListening = null; res(); }; }); }
+    return {unassessed:true};
   }
-  if(recMode() === "auto"){
-    const b = await new Promise(res => browserListen(() => res(null)).then(res));
-    if(b) return b.text ? {heard: b.text, timing: b.timing} : {silent:true};
-  }
-  // Ersatz, wenn keine Spracherkennung funktioniert: Erwachsene beurteilen (nur Notfall)
-  setListeningUI(true);
-  await new Promise(r => { stopListening = () => { setListeningUI(false); stopListening = null; r(); }; });
-  return judge(tokens);
+  if(r.mode === "azure") return azureResult(r);
+  return r.text ? {heard: r.text, timing: r.timing} : {silent:true};
 }
 
 function azureResult(r){
@@ -632,45 +763,18 @@ function azureResult(r){
     if(nb.PronunciationAssessment) scores.push(nb.PronunciationAssessment);
     for(const w of (nb.Words || [])){
       const p = w.PronunciationAssessment || {};
-      if(p.ErrorType === "Omission") continue; // Auslassungen bestimmt der eigene Abgleich
+      if(p.ErrorType === "Omission") continue;
       words.push({w: w.Word, n: norm(w.Word || ""), acc: p.AccuracyScore ?? 100, off: w.Offset || 0, dur: w.Duration || 0,
         phon: (w.Phonemes || []).map(ph => ({p: ph.Phoneme, acc: ph.PronunciationAssessment ? ph.PronunciationAssessment.AccuracyScore : 100}))});
     }
   }
-  if(!words.length) return {silent:true};
+  if(!words.length) return r.text ? {heard: r.text} : {silent:true};
   const avg = k => scores.length ? Math.round(scores.reduce((a,s) => a + (s[k] || 0), 0) / scores.length) : null;
   let pauses = 0;
   for(let i = 1; i < words.length; i++) if(words[i].off - (words[i-1].off + words[i-1].dur) > 1e7) pauses++;
   const secs = Math.max(0.5, (words[words.length-1].off + words[words.length-1].dur - words[0].off) / 1e7);
   return {heard: r.text, timing:{secs, pauses, real:true},
           azure:{words, acc: avg("AccuracyScore"), flu: avg("FluencyScore"), comp: avg("CompletenessScore"), pron: avg("PronScore")}};
-}
-
-/* Notfall-Beobachtung durch Erwachsene (wenn gar keine Spracherkennung verfügbar ist) */
-function judge(tokens){
-  return new Promise(resolve => {
-    const ov = $("#judge"), sh = $("#judgeSheet");
-    const single = tokens.length === 1, wrong = new Set();
-    sh.innerHTML = `<h2>Keine Spracherkennung verfügbar</h2>
-      <p class="note">Auf diesem Gerät funktioniert gerade keine Spracherkennung. Bitte beurteilen Sie ausnahmsweise das Lesen. Ein Akzent ist kein Lesefehler.</p>` +
-      (single
-        ? `<div class="word" style="font-size:54px">${esc(tokens[0].word)}</div>
-           <div class="judge"><button class="jbtn ok" data-r="ok">✓ Richtig gelesen</button><button class="jbtn bad" data-r="bad">✗ Fehler</button></div>`
-        : `<p>Tippen Sie auf falsch gelesene oder ausgelassene Wörter:</p>
-           <div class="chips">${tokens.map((t,i)=>`<button class="chip" data-i="${i}">${esc(t.word)}</button>`).join("")}</div>
-           <div class="judge"><button class="jbtn ok" data-r="ok">✓ Alles richtig</button><button class="jbtn bad" data-r="marked">Markierte Fehler übernehmen</button></div>`) +
-      `<div class="judge"><button class="jbtn neutral" data-r="silent">Kind hat (noch) nicht gelesen</button></div>`;
-    sh.querySelectorAll(".chip").forEach(c => c.onclick = () => { const i=+c.dataset.i; wrong.has(i)?wrong.delete(i):wrong.add(i); c.classList.toggle("wrong"); });
-    sh.querySelectorAll(".jbtn").forEach(b => b.onclick = () => {
-      ov.classList.remove("show");
-      const r = b.dataset.r;
-      if(r === "silent") return resolve({silent:true});
-      if(r === "ok") return resolve({judged:{ok:true, wrong:[], letters:{}}});
-      if(r === "bad") return resolve({judged:{ok:false, wrong:[0], letters:{}}});
-      resolve({judged:{ok: wrong.size === 0, wrong:[...wrong].sort((a,b)=>a-b), letters:{}}});
-    });
-    ov.classList.add("show");
-  });
 }
 
 /* ---------------- Auswertung ---------------- */
@@ -706,12 +810,18 @@ function lev(a, b){
     D[i][j] = Math.min(D[i-1][j]+1, D[i][j-1]+1, D[i-1][j-1] + (a[i-1]===b[j-1]?0:1));
   return D[a.length][b.length];
 }
+/* Klangtoleranz nur für Kleinigkeiten (z. B. Endung). Nie toleriert: anderer Anfang, Umlaut statt Vokal (ä/a, ö/o, ü/u),
+   m/n, b/p, d/t, g/k – genau diese Verwechslungen sollen erkannt werden. */
+const CRITICAL = [["a","ä"],["o","ö"],["u","ü"],["m","n"],["b","p"],["d","t"],["g","k"],["b","d"],["e","i"]];
 function wordMatch(t, h){
   if(t === h) return true;
-  if(t.length < 4 || !h) return false;
-  return koeln(t) === koeln(h) && lev(t, h) <= (t.length >= 8 ? 2 : 1);
+  if(t.length < 5 || !h || t[0] !== h[0]) return false;
+  if(lev(t, h) > 1 || koeln(t) !== koeln(h)) return false;
+  for(let i = 0; i < Math.min(t.length, h.length); i++){
+    if(t[i] !== h[i]){ const pair = [t[i], h[i]].sort().join(""); if(CRITICAL.some(c => c.slice().sort().join("") === pair)) return false; break; }
+  }
+  return true;
 }
-/* Welche Grapheme des Zielworts weichen vom Gehörten ab? (Browser-Erkennung) */
 function diffLetters(tok, heard){
   const S = segs(tok);
   const tgt = tok.word.toLowerCase(), h = (heard || "").toLowerCase().replace(/[^\p{L}]/gu, "");
@@ -724,32 +834,29 @@ function diffLetters(tok, heard){
   while(i>0 || j>0){
     if(i>0 && j>0 && D[i][j] === D[i-1][j-1] + (tgt[i-1]===h[j-1]?0:1)){ if(tgt[i-1]!==h[j-1]) bad.add(map[i-1]); i--; j--; }
     else if(i>0 && D[i][j] === D[i-1][j]+1){ bad.add(map[i-1]); i--; }
-    else { if(i > 0) bad.add(map[Math.min(i, n-1)]); else bad.add(0); j--; }
+    else { bad.add(map[Math.min(Math.max(i, 0), n-1)]); j--; }
   }
   const r = [...bad].filter(x => x !== undefined).sort((a,b)=>a-b);
-  return r.length > Math.max(2, S.length * 0.6) ? [] : r; // ganz anderes Wort: keine Teilmarkierung
+  return r.length > Math.max(2, S.length * 0.6) ? [] : r;
 }
-/* Schwache Laute (Azure) grob auf Grapheme abbilden */
+/* Schwache Laute (Azure) grob auf Grapheme abbilden; bei einem falschen Wort mindestens der schwächste Laut */
 function phonLetters(tok, phon){
   if(!phon || !phon.length) return [];
   const g = segs(tok).length, p = phon.length, out = new Set();
   phon.forEach((ph, j) => { if(ph.acc < 60) out.add(Math.min(g-1, Math.floor(j * g / p))); });
+  if(!out.size){ let mi = 0; phon.forEach((ph, j) => { if(ph.acc < phon[mi].acc) mi = j; }); out.add(Math.min(g-1, Math.floor(mi * g / p))); }
   return [...out].sort((a,b)=>a-b);
 }
-
-/* Browser-Erkennung: Textvergleich, klangtolerant (simuliert) */
 function evaluate(tokens, res){
-  if(res.judged) return res.judged;
   if(res.azure) return evaluateAzure(tokens, res);
   const map = []; tokens.forEach((t,k) => { if(t.n) map.push(k); });
   const target = map.map(k => tokens[k].n);
-  const rawHeard = res.heard.split(/\s+/).filter(Boolean);
-  let heard = rawHeard.map(norm).filter(Boolean);
+  let heard = res.heard.split(/\s+/).map(norm).filter(Boolean);
   const tset = new Set(target);
   for(let i = 0; i < heard.length - 1; i++) if(!tset.has(heard[i]) && tset.has(heard[i] + heard[i+1])) heard.splice(i, 2, heard[i] + heard[i+1]);
   const letters = {};
   if(target.length === 1){
-    const ok = heard.some(h => wordMatch(target[0], h)) || heard.join("").includes(target[0]);
+    const ok = heard.some(h => wordMatch(target[0], h)) || heard.join("") === target[0];
     if(!ok && heard.length){
       const best = heard.slice().sort((a,b) => lev(a, target[0]) - lev(b, target[0]))[0];
       letters[map[0]] = diffLetters(tokens[map[0]], best);
@@ -771,13 +878,12 @@ function evaluate(tokens, res){
   wrong.sort((a,b)=>a-b);
   return {ok: wrong.length === 0, wrong, unsure:[], letters, detail:[]};
 }
-/* Azure: Fehler = ausgelassen, anders gelesen oder Genauigkeit unter Schwelle; dazwischen „unsicher“ (keine Diagnose) */
 function evaluateAzure(tokens, res){
   const S = DATA.settings;
   const map = []; tokens.forEach((t,k) => { if(t.n) map.push(k); });
   const target = map.map(k => tokens[k].n);
   const hw = res.azure.words, n = target.length, m = hw.length;
-  const cost = (i, j) => (wordMatch(target[i], hw[j].n) || (n === 1 && hw.map(x=>x.n).join("").includes(target[i]))) ? 0 : 1;
+  const cost = (i, j) => (wordMatch(target[i], hw[j].n) || (n === 1 && hw.map(x=>x.n).join("") === target[i])) ? 0 : 1;
   const D = Array.from({length:n+1}, (_,i) => Array.from({length:m+1}, (_,j) => i===0 ? j : (j===0 ? i : 0)));
   for(let i=1;i<=n;i++) for(let j=1;j<=m;j++) D[i][j] = Math.min(D[i-1][j]+1, D[i][j-1]+1, D[i-1][j-1] + cost(i-1, j-1));
   const wrong = [], unsure = [], detail = [], letters = {}; let i = n, j = m;
@@ -794,9 +900,8 @@ function evaluateAzure(tokens, res){
   wrong.sort((a,b)=>a-b);
   return {ok: wrong.length === 0, wrong, unsure, letters, detail: detail.reverse()};
 }
-/* Unsicheres Gesamtergebnis: einmal neu lesen lassen, keine Fehlerdiagnose (Systemprompt 11.3) */
 function uncertain(tokens, res, ev, state){
-  if(res.judged || state.retried) return false;
+  if(state.retried) return false;
   const words = tokens.filter(t => t.n).length;
   const bad = words >= 3 && ev.wrong.length / words > 0.6;
   if(bad) state.retried = true;
@@ -810,7 +915,6 @@ function noteRec(rec, tokens, res, ev){
     rec.timing = {secs: Math.round(res.timing.secs*10)/10, wpm: Math.round(words / res.timing.secs * 60), pauses: res.timing.pauses, real: !!res.timing.real};
   }
   if(res.azure && !rec.azure) rec.azure = {acc: res.azure.acc, flu: res.azure.flu, comp: res.azure.comp, detail: ev.detail || []};
-  // Fehlerstellen für die Übungsbereiche merken
   for(const k of ev.wrong){
     const t = tokens[k]; if(!t) continue;
     const S = segs(t);
@@ -818,21 +922,22 @@ function noteRec(rec, tokens, res, ev){
   }
 }
 
-/* Übungsbereiche (konkrete Hinweise am Ende) */
+/* Übungsbereiche mit Tipp für das Feed forward */
 const AREAS = [
-  {id:"ie", name:"Wörter mit ie", test:(w,g) => /ie/i.test(w) && (!g.length || g.some(x=>/ie/i.test(x)))},
-  {id:"umlaut", name:"Wörter mit Umlaut (ä, ö, ü)", test:(w,g) => /[äöü]/i.test(w) && (!g.length || g.some(x=>/[äöü]/i.test(x)))},
-  {id:"doppel", name:"Wörter mit doppeltem Mitlaut (wie nn, tt, ll)", test:(w,g) => /(bb|dd|ff|gg|ll|mm|nn|pp|rr|ss|tt)/i.test(w) && (!g.length || g.some(x=>/^[bdfglmnprst]$/i.test(x)))},
-  {id:"sch", name:"Wörter mit sch", test:(w,g) => /sch/i.test(w) && (!g.length || g.some(x=>/sch/i.test(x)))},
-  {id:"ei", name:"Wörter mit ei, eu oder au", test:(w,g) => /(ei|eu|äu|au)/i.test(w) && (!g.length || g.some(x=>/^(ei|eu|äu|au)$/i.test(x)))},
-  {id:"ck", name:"Wörter mit ck oder tz", test:(w,g) => /(ck|tz)/i.test(w) && (!g.length || g.some(x=>/^(ck|t|z)$/i.test(x)))},
-  {id:"bdp", name:"Wörter mit b, d und p", test:(w,g) => /[bdp]/i.test(w) && g.some(x=>/^[bdp]$/i.test(x))},
-  {id:"lang", name:"lange Wörter mit vielen Silben", test:(w,g) => w.length >= 9}
+  {id:"ie", name:"Wörter mit ie", tip:"Bei ie hörst du ein langes i, wie in Biene.", test:(w,g) => /ie/i.test(w) && (!g.length || g.some(x=>/ie/i.test(x)))},
+  {id:"umlaut", name:"Wörter mit Umlaut (ä, ö, ü)", tip:"Schau auf die zwei Punkte. Mit Punkten klingt der Laut anders: a wird ä.", test:(w,g) => /[äöü]/i.test(w) && (!g.length || g.some(x=>/[äöü]/i.test(x)))},
+  {id:"doppel", name:"Wörter mit doppeltem Mitlaut (wie nn, tt, ll)", tip:"Vor zwei gleichen Buchstaben sprichst du den Laut kurz, wie in Puppe.", test:(w,g) => /(bb|dd|ff|gg|ll|mm|nn|pp|rr|ss|tt)/i.test(w) && (!g.length || g.some(x=>/^[bdfglmnprst]$/i.test(x)))},
+  {id:"sch", name:"Wörter mit sch", tip:"s, c und h sind zusammen ein Laut: sch.", test:(w,g) => /sch/i.test(w) && (!g.length || g.some(x=>/sch/i.test(x)))},
+  {id:"ei", name:"Wörter mit ei, eu oder au", tip:"e und i zusammen klingen wie ei, wie in Eis.", test:(w,g) => /(ei|eu|äu|au)/i.test(w) && (!g.length || g.some(x=>/^(ei|eu|äu|au)$/i.test(x)))},
+  {id:"mn", name:"Wörter mit m und n", tip:"Bei m sind die Lippen zu, bei n ist die Zunge oben.", test:(w,g) => /[mn]/i.test(w) && g.some(x=>/^[mn]$/i.test(x))},
+  {id:"bdp", name:"Wörter mit b, d und p", tip:"Schau genau, wohin der Bauch vom Buchstaben zeigt.", test:(w,g) => /[bdp]/i.test(w) && g.some(x=>/^[bdp]$/i.test(x))},
+  {id:"anfang", name:"den Anfang vom Wort genau lesen", tip:"Sprich den ersten Laut deutlich, zum Beispiel das h in Hund.", test:(w,g) => g.length && g[0] && w.toLowerCase().startsWith(g[0].toLowerCase()) && g.length === 1},
+  {id:"lang", name:"lange Wörter mit vielen Silben", tip:"Schwing lange Wörter in Silben, dann liest du sie leichter.", test:(w,g) => w.length >= 9}
 ];
 function areasOf(errs){
   const count = {}, ex = {};
   for(const e of (errs || [])) for(const a of AREAS) if(a.test(e.w, e.g || [])){ count[a.id] = (count[a.id]||0) + 1; ex[a.id] = ex[a.id] || e.w; }
-  return Object.keys(count).sort((a,b) => count[b]-count[a]).map(id => ({id, name: AREAS.find(a=>a.id===id).name, ex: ex[id], n: count[id]}));
+  return Object.keys(count).sort((a,b) => count[b]-count[a]).map(id => { const a = AREAS.find(x=>x.id===id); return {id, name: a.name, tip: a.tip, ex: ex[id], n: count[id]}; });
 }
 
 /* ---------------- Oberfläche ---------------- */
@@ -869,23 +974,36 @@ function setProgress(active, list){
   $("#progress").innerHTML = list.map((k,i) => `<div class="step ${i<idx?'done':''} ${i===idx?'active':''}">${STEPS.find(x=>x[0]===k)[1]}</div>`).join("");
 }
 
-/* Ein Wort darstellen: Silbenfarben ohne Lücke, markierte Fehlerstellen, oder Einzelbuchstaben */
+/* Ein Wort: Silbenfarben ohne Lücke, Fehlerstellen orange, fehlerhafte Silbe rot hinterlegt, Einzellaute mit aktivem Laut */
 function tokHTML(t, i, o){
   const gm = new Set((o.gmarks && o.gmarks[i]) || []);
+  const act = new Set(o.active && o.active[i] || []);
   let inner;
   if(o.letters){
-    inner = `<span class="letters">${segs(t).map((s,k)=>`<span class="g ${gm.has(k)?'gm':''}">${esc(s.g)}</span>`).join("")}</span>`;
+    inner = `<span class="letters">${segs(t).map((s,k)=>`<span class="g ${gm.has(k)?'gm':''} ${act.has(k)?'act':''}">${esc(s.g)}</span>`).join("")}</span>`;
   } else if(o.syll || gm.size){
     let k = 0;
+    const S = segs(t);
+    const errSyl = new Set([...gm].map(x => S[x] && S[x].si));
     inner = t.sylls.map((sy, si) => {
       const gs = graphemes(sy).map(g => `<span class="g ${gm.has(k++)?'gm':''}">${esc(g)}</span>`).join("");
-      return o.syll ? `<span class="sylbox syl c${si%2}">${gs}</span>` : gs;
+      return o.syll ? `<span class="sylbox syl c${si%2} ${errSyl.has(si)?'sylerr':''}">${gs}</span>` : gs;
     }).join("");
   } else inner = esc(t.word);
   const cls = ["tok"]; if(o.marks && o.marks.has(i)) cls.push("mark");
   return `${esc(t.pre)}<span class="${cls.join(" ")}" data-i="${i}">${inner}</span>${esc(t.post)}`;
 }
-const tokensHTML = (tokens, o) => tokens.map((t,i) => tokHTML(t,i,o)).join(" ");
+/* Texte: jeder Satz in einer eigenen Zeile */
+function tokensHTML(tokens, o, lines){
+  if(!lines) return tokens.map((t,i) => tokHTML(t,i,o)).join(" ");
+  let html = "<span class='line'>";
+  tokens.forEach((t, i) => {
+    html += tokHTML(t, i, o) + " ";
+    const quoteOpen = /„/.test(tokens.slice(0, i+1).map(x => x.pre + x.post).join("")) && !/“/.test(tokens.slice(0, i+1).map(x => x.pre + x.post).join("").split("„").pop());
+    if(/[.!?]["“”]?$/.test(t.post) && !quoteOpen && i < tokens.length - 1) html += "</span><span class='line'>";
+  });
+  return html + "</span>";
+}
 function pictoHTML(p, reveal){
   if(!p) return "";
   const img = /^data:image\//.test(p) ? `<img src="${p}" alt="">` : esc(p);
@@ -897,15 +1015,15 @@ function render(){
   hand.style.display = "none";
   let html = "";
   if(c){
-    const o = {syll:c.syll, letters:c.letters, marks:c.marks, gmarks:c.gmarks};
-    const lupe = c.focus ? `<div class="lupe"><div class="word ${c.focus.syll?'syll':''}">${tokHTML(c.focus.tok, 0, {syll:c.focus.syll, letters:c.focus.letters, gmarks:{0:c.focus.gm||[]}})}</div></div>` : "";
+    const o = {syll:c.syll, letters:c.letters, marks:c.marks, gmarks:c.gmarks, active:c.active};
+    const lupe = c.focus ? `<div class="lupe"><div class="word ${c.focus.syll?'syll':''}">${tokHTML(c.focus.tok, 0, {syll:c.focus.syll, letters:c.focus.letters, gmarks:{0:c.focus.gm||[]}, active:{0:c.focus.active||[]}})}</div></div>` : "";
     switch(c.kind){
       case "word": case "syll": case "diagword":
         html = `${pictoHTML(c.reveal, true)}<div class="word ${c.syll?'syll':''}">${tokensHTML(c.tokens, o)}</div>`; break;
       case "sentence": case "diagsentence":
         html = `${lupe}${pictoHTML(c.pic)}<div class="sentence ${c.syll?'syll':''}">${tokensHTML(c.tokens, o)}</div>`; break;
       case "text":
-        html = `${lupe}${pictoHTML(c.pic)}${c.title?`<div class="title">${esc(plain(c.title))}</div>`:""}<div class="text ${c.syll?'syll':''}">${tokensHTML(c.tokens, o)}</div>`; break;
+        html = `${lupe}${pictoHTML(c.pic)}${c.title?`<div class="title">${esc(plain(c.title))}</div>`:""}<div class="text ${c.syll?'syll':''}">${tokensHTML(c.tokens, o, true)}</div>`; break;
       case "html": html = c.html; break;
     }
   }
@@ -914,7 +1032,6 @@ function render(){
   refreshControls();
 }
 
-/* Hand schwingt unter den Silben */
 async function swing(){
   const root = current && current.focus ? stage.querySelector(".lupe") : stage;
   if(!root) return;
@@ -945,18 +1062,17 @@ function matchOption(text, options){
   const hits = options.filter(o => (o.words || []).some(w => t.includes(" " + w + " ") || (w.length > 4 && t.includes(w))));
   return hits.length === 1 ? hits[0] : null;
 }
-/* Frage stellen; das Kind antwortet mit der Stimme oder tippt auf ein Bild */
-async function askChoice({title, sayText, options, cols, extraHTML = "", noVoice = false}){
+async function askChoice({title, sayText, options, cols, extraHTML = ""}){
   let picked = null;
   const cardsHTML = `<div class="${cols === "faces" ? "faces" : "grid"}">${options.map((o,i) => `<button class="card" data-i="${i}">${o.svg || `<span class="big">${esc(o.icon)}</span>`}${o.label ? esc(o.label) : ""}</button>`).join("")}</div>`;
-  current = {kind:"html", html:`<div class="title">${esc(title)}</div>${extraHTML}${cardsHTML}${canHear() && !noVoice ? `<div class="hint">Tipp auf das Mikrofon und sag es mir – oder tipp auf ein Bild.</div>` : ""}`,
+  current = {kind:"html", html:`<div class="title">${esc(title)}</div>${extraHTML}${cardsHTML}${canHear() ? `<div class="hint">Tipp auf das Mikrofon und sag es mir – oder tipp auf ein Bild.</div>` : ""}`,
     onRender(){ stage.querySelectorAll(".card").forEach(b => b.onclick = () => { if(speaking || listening) return; picked = options[+b.dataset.i]; if(actionResolver) actionResolver("card"); }); }};
   render();
   if(sayText) await speak(sayText);
   let tries = 0;
   while(true){
-    const a = await waitAction(canHear() && !noVoice ? ["read","card"] : ["card"]);
-    if(a === "card" && picked){ return picked; }
+    const a = await waitAction(canHear() ? ["read","card"] : ["card"]);
+    if(a === "card" && picked) return picked;
     if(a === "read"){
       const text = await listenFree();
       if(text === null){ await speak("Tipp bitte auf ein Bild."); continue; }
@@ -989,6 +1105,11 @@ function feelingOf(text){
   const f = FEEL.find(f => f.re.test(t));
   return f ? f.id : null;
 }
+function faceSVG(c, mouth, sleepy){
+  const eyes = sleepy ? `<path d="M28 40 Q36 46 44 40" stroke="${c}" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M56 40 Q64 46 72 40" stroke="${c}" stroke-width="5" fill="none" stroke-linecap="round"/>`
+                      : `<circle cx="36" cy="40" r="6" fill="${c}"/><circle cx="64" cy="40" r="6" fill="${c}"/>`;
+  return `<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" fill="${c}" opacity=".18" stroke="${c}" stroke-width="5"/>${eyes}<path d="${mouth}" fill="none" stroke="${c}" stroke-width="6" stroke-linecap="round"/></svg>`;
+}
 const FACES = [
   {key:"gut", label:"gut", svg:faceSVG("#2e9e4f","M30 60 Q50 78 70 60"), words:["gut","toll","super"]},
   {key:"geht", label:"geht so", svg:faceSVG("#f0a020","M32 66 L68 66"), words:["geht so","mittel","okay"]},
@@ -996,20 +1117,13 @@ const FACES = [
   {key:"muede", label:"müde", svg:faceSVG("#7a7aa0","M34 66 Q50 72 66 66", true), words:["müde","pause"]},
   {key:"lust", label:"keine Lust", svg:faceSVG("#a0522d","M30 70 L70 62"), words:["keine lust","kein bock","langweilig"]}
 ];
-function faceSVG(c, mouth, sleepy){
-  const eyes = sleepy ? `<path d="M28 40 Q36 46 44 40" stroke="${c}" stroke-width="5" fill="none" stroke-linecap="round"/><path d="M56 40 Q64 46 72 40" stroke="${c}" stroke-width="5" fill="none" stroke-linecap="round"/>`
-                      : `<circle cx="36" cy="40" r="6" fill="${c}"/><circle cx="64" cy="40" r="6" fill="${c}"/>`;
-  return `<svg viewBox="0 0 100 100"><circle cx="50" cy="50" r="44" fill="${c}" opacity=".18" stroke="${c}" stroke-width="5"/>${eyes}<path d="${mouth}" fill="none" stroke="${c}" stroke-width="6" stroke-linecap="round"/></svg>`;
-}
-/* Gespräch über Gefühle. Rückgabe: continue | skip | stop */
 async function talkFlow(initialText){
   const saved = current;
   let feel = initialText ? feelingOf(initialText) : null;
   if(!initialText){
     const c = await askChoice({title:"Wie geht es dir gerade?", cols:"faces", options:FACES,
       sayText:"Ich höre dir zu. Wie geht es dir gerade? Du kannst es mir sagen oder auf ein Gesicht tippen."});
-    feel = c.key === "geht" ? "geht" : c.key;
-    if(c.key === "gut" || c.key === "geht"){ /* nichts weiter */ }
+    feel = c.key;
   }
   const listenAnswer = async (q) => {
     current = {kind:"html", html:`<div class="title">${esc(q)}</div><div class="hint">Tipp auf das Mikrofon und erzähl es mir.</div><button class="bigbtn" id="skipAns" style="background:#8a8a9a">Weiter</button>`,
@@ -1026,31 +1140,24 @@ async function talkFlow(initialText){
     case "geht": await speak("Okay. Danke, dass du es mir sagst. Ich bin da und helfe dir."); break;
     case "sensitive": await speak("Das gehört nicht zu unserem Lese-Training. Wir üben jetzt gemeinsam das Lesen."); break;
     case "stop": result = await askYesNo("Möchtest du für heute aufhören?", "Möchtest du für heute aufhören?") ? "stop" : "continue"; break;
-    case "lust": {
+    case "lust":
       await listenAnswer("Das verstehe ich. Manchmal hat man keine Lust. Was würde dir jetzt helfen?");
       await speak("Danke, dass du mir das sagst. Du hast heute schon viel geschafft.");
       result = await nextStep(); break;
-    }
     case "schwer": case "weissnicht": {
       const ans = await listenAnswer("Danke, dass du mir das sagst. Was ist gerade schwer für dich?");
       if(SENSITIVE.test(ans)) await speak("Das gehört nicht zu unserem Lese-Training. Wir üben jetzt gemeinsam das Lesen.");
       await speak("Das ist nicht schlimm. Fehler sind Helfer. Mit der Hand bekommst du Hilfe, und mit dem Silben-Knopf siehst du die Silben.");
       result = await nextStep(); break;
     }
-    case "muede": {
-      await speak("Du bist müde. Das ist okay.");
-      result = await nextStep(); break;
-    }
+    case "muede": await speak("Du bist müde. Das ist okay."); result = await nextStep(); break;
     case "traurig": {
       const ans = await listenAnswer("Oh, das tut mir leid. Möchtest du mir sagen, was los ist?");
       if(SENSITIVE.test(ans)) await speak("Das gehört nicht zu unserem Lese-Training.");
       await speak("Danke, dass du es mir erzählt hast. Wenn dich etwas sehr beschäftigt, sprich bitte auch mit deiner Lehrerin oder deinem Lehrer.");
       result = await nextStep(); break;
     }
-    default: {
-      await speak("Danke, dass du mir das gesagt hast.");
-      result = await nextStep(); break;
-    }
+    default: await speak("Danke, dass du mir das gesagt hast."); result = await nextStep(); break;
   }
   current = saved; render();
   return result;
@@ -1064,13 +1171,12 @@ async function nextStep(){
       {key:"stop", icon:"🏠", label:"aufhören", words:["aufhören","aufhoeren","schluss","stopp","fertig"]}
     ]});
   if(c.key === "pause"){ await pauseScreen(); return "continue"; }
-  if(c.key === "leichter"){ await speak("Okay. Wir lassen das hier weg und machen mit etwas Leichterem weiter."); return "skip"; }
+  if(c.key === "leichter"){ if(session) session.lvl = clampLvl(session.lvl - 1); await speak("Okay. Wir lassen das hier weg und machen mit etwas Leichterem weiter."); return "skip"; }
   if(c.key === "stop"){ await speak("Okay. Dann hören wir für heute auf."); return "stop"; }
-  await speak("Super. Dann lesen wir weiter. Du schaffst das, und ich helfe dir.");
+  await speak("Super! Dann lesen wir weiter. Du schaffst das, und ich helfe dir.");
   return "continue";
 }
 async function pauseScreen(){
-  let go = null;
   current = {kind:"html", html:`<div class="title">Kleine Pause</div><div class="breath"></div><button class="bigbtn" id="goOn">Weiter</button>`,
     onRender(){ $("#goOn").onclick = () => { if(actionResolver) actionResolver("card"); }; }};
   render();
@@ -1083,63 +1189,133 @@ async function pauseScreen(){
   }
 }
 
-/* ---------------- Üben: Hilfestufen ---------------- */
-const PRAISE_WORD = [w=>`Super! Du hast „${w}“ richtig gelesen.`, w=>`Genau! „${w}“ hast du richtig gelesen.`, w=>`Prima! „${w}“ war richtig.`];
-const PRAISE_SENT = ["Prima! Du hast den ganzen Satz richtig gelesen.","Toll! Der Satz war ganz richtig.","Super! Du hast jedes Wort genau gelesen."];
-const SILENCE = "Ich habe nichts gehört. Was fällt dir gerade schwer? Wie kann ich dir helfen? Du kannst lesen, wenn du bereit bist, oder mir mit der Sprechblase sagen, wie es dir geht.";
-
-function posWord(idxs, n){
-  const i = idxs[0];
-  return i === 0 ? "am Anfang" : (i >= n - 1 ? "am Ende" : "in der Mitte");
+/* =====================================================================
+   FEEDBACK nach dem Modell Feed up – Feed back – Feed forward
+   Feed up: Ziel und Kriterium vor jeder Phase. Feed back: konkretes Lob zum Gelesenen und Vergleich Ist–Soll.
+   Feed forward: konkreter nächster Schritt.
+   ===================================================================== */
+const FEEDUP = {
+  words: "Unser Ziel jetzt: Du liest jedes Wort genau, Laut für Laut. Achte auf jeden Buchstaben, auch auf den ersten.",
+  syll:  "Unser Ziel jetzt: Du liest lange Wörter in Silben. Jede Silbe hat eine eigene Farbe. Schwing jede Silbe mit deiner Hand mit.",
+  sent:  "Unser Ziel jetzt: Du liest den ganzen Satz, ohne ein Wort auszulassen. Lass dir Zeit.",
+  text:  "Unser Ziel jetzt: Du liest den Text genau. Jeder Satz steht in einer eigenen Zeile. Am Punkt machst du eine kleine Pause, bei einer Frage geht deine Stimme hoch."
+};
+function praiseWord(tok, stageNo, rec){
+  const w = tok.word, sy = tok.sylls.length;
+  const focus = (child && child.focusAreas) || [];
+  const special = AREAS.filter(a => focus.includes(a.id) && a.test(w, [])).map(a => a.id)[0];
+  if(stageNo >= 3) return pick([`Du hast nicht aufgegeben und „${w}“ geschafft. Da kannst du stolz auf dich sein!`,
+                                 `Super, jetzt hast du „${w}“ richtig gelesen. Das Üben hat sich gelohnt!`]);
+  if(rec.attempts > 1) return `Klasse! Du hast deinen Fehler selbst gefunden und „${w}“ verbessert. Genau so machen das gute Leser!`;
+  if(special === "ie") return `Super, du hast das ie in „${w}“ genau gelesen!`;
+  if(special === "umlaut") return `Toll, du hast die Punkte gesehen und „${w}“ ganz genau gelesen!`;
+  if(sy >= 3) return pick([`Wow, „${w}“ hat ${sy} Silben, und du hast es ganz genau gelesen!`, `Super, du kannst schon lange Wörter wie „${w}“ lesen!`]);
+  return pick([`Das hast du toll vorgelesen: „${w}“, Laut für Laut genau!`, `Ja, genau! „${w}“ – jeder Laut war richtig.`, `Prima, „${w}“ hast du sofort richtig gelesen!`]);
 }
-/* Konkreter Hinweis auf die Fehlerstelle im Wort (ohne die Lösung zu nennen) */
+function praiseMulti(kind, tokens, rec){
+  const n = tokens.filter(t => t.n).length;
+  if(rec.attempts > 1) return "Klasse! Du hast den Satz noch einmal gelesen und jetzt stimmt jedes Wort. Darauf kannst du stolz sein!";
+  if(kind === "text") return pick([`Das hast du toll vorgelesen! Du hast den ganzen Text mit ${n} Wörtern geschafft.`, "Da kannst du stolz auf dich sein, so toll, wie du den Text gerade vorgelesen hast!"]);
+  if(n >= 7) return `Super, du kannst schon lange Sätze lesen! Alle ${n} Wörter waren richtig.`;
+  return pick(["Das hast du toll vorgelesen! Kein Wort hat gefehlt.", "Genau! Du hast jedes Wort im Satz richtig gelesen."]);
+}
+/* Feed back und Feed forward nach jeder Phase */
+async function phaseFeedback(phase, recs){
+  const g = recs.filter(r => !r.skipped && !r.unassessed);
+  if(!g.length) return;
+  const ok = g.filter(r => r.firstTry).length;
+  const what = {words:"Wörter", syll:"Silbenwörter", sent:"Sätze", text:"Texte"}[phase];
+  const lines = [];
+  if(phase === "text") lines.push(ok ? "Du hast den Text gleich beim ersten Mal richtig gelesen. Ziel erreicht!" : "Du hast den ganzen Text gelesen und dich verbessert.");
+  else lines.push(ok === g.length ? `Du hast alle ${g.length} ${what} gleich beim ersten Mal richtig gelesen. Ziel erreicht!` : `Du hast ${ok} von ${g.length} ${what} gleich beim ersten Mal richtig gelesen.`);
+  const areas = areasOf(recs.flatMap(r => r.errs || []));
+  if(areas.length) lines.push(`Beim nächsten Mal achtest du besonders auf ${areas[0].name}. Tipp: ${areas[0].tip}`);
+  const rate = ok / g.length, before = session.lvl;
+  if(rate >= 0.8 && session.lvl < 5){ session.lvl++; lines.push("Weil du das so gut machst, wird es jetzt ein kleines bisschen schwieriger."); }
+  else if(rate < 0.4 && session.lvl > 1){ session.lvl--; lines.push("Wir machen jetzt mit etwas leichteren Aufgaben weiter, damit du sicher wirst."); }
+  session.lvlTrace = (session.lvlTrace || [before]).concat(session.lvl);
+  await say(...lines);
+}
+
+/* =====================================================================
+   HILFESTUFEN (der Reihe nach, keine Stufe überspringen)
+   1 Fehlerstelle zeigen und benennen · 2 nochmal lesen (mehrsilbig: Silben schwingen, fehlerhafte Silbe rot)
+   3 „Wir versuchen das mal zusammen“: Fuchs liest den ersten Laut (bzw. den Laut an der Fehlerstelle)
+   4 (Hilfe-Knopf oder erneuter Fehler) alle Laute Schritt für Schritt mit Animation, dann langsam zusammenziehen
+   5 Silbe für Silbe gemeinsam, dann nachlesen
+   ===================================================================== */
+function posWord(idxs, n){ const i = idxs[0]; return i === 0 ? "am Anfang" : (i >= n - 1 ? "am Ende" : "in der Mitte"); }
 function errorHint(tok, gm){
-  if(!gm || !gm.length) return "Schau dir das Wort noch einmal genau an. Da stimmt etwas nicht.";
+  if(!gm || !gm.length) return "Schau dir das Wort noch einmal genau an. Da stimmt etwas noch nicht.";
   const n = segs(tok).length;
-  return gm.length === 1
-    ? `Schau genau auf die markierte Stelle ${posWord(gm, n)} vom Wort. Welcher Laut ist das?`
-    : `Schau genau auf die markierten Stellen im Wort. Welche Laute sind das?`;
+  return gm.length === 1 ? `Schau genau auf die orange Stelle ${posWord(gm, n)} vom Wort. Welcher Laut ist das?`
+                         : "Schau genau auf die orangen Stellen im Wort. Welche Laute sind das?";
 }
-
+async function soundWalk(tok, target, units){
+  target.letters = true; target.syll = false;
+  for(const u of units){
+    if(target === current) current.active = {0: u.idx}; else target.active = u.idx;
+    render();
+    const last = u === units[units.length - 1] && units.length > 1 && soundUnits(tok).slice(-1)[0].idx[0] === u.idx[0];
+    await speak(unitText(u, last), {units:[u], unitLast:last, rate: Math.max(0.6, DATA.settings.rate * 0.8), noRemember:true});
+    await sleep(250);
+  }
+  if(target === current) current.active = null; else target.active = null;
+}
 async function doStage(stageNo, tok, inFocus, gm){
   const target = inFocus ? current.focus : current;
   const multi = isMultiSyll(tok);
+  const units = soundUnits(tok);
+  if(gm && gm.length){ if(inFocus) target.gm = gm; else current.gmarks = {0: gm}; }
+  const marks = inFocus ? (target.gm || []) : ((current.gmarks && current.gmarks[0]) || []);
   switch(stageNo){
     case 1:
-      if(inFocus) target.gm = gm || []; else current.gmarks = {0: gm || []};
       render(); shake();
-      await speak(errorHint(tok, gm)); break;
-    case 2: await speak("Lies das Wort noch einmal. Lass dir Zeit."); break;
-    case 3:
-      if(multi){ await speak("Versuch es mal mit Silbenschwingen. Schwing das Wort mit deiner Hand und sprich dabei. Mit dem Silben-Knopf siehst du die Silben."); }
-      else { target.letters = true; render(); await speak("Schau dir die Buchstaben einzeln an. Sprich jeden Laut. Dann verbinde die Laute zu einem Wort."); }
+      await speak(errorHint(tok, marks)); break;
+    case 2:
+      if(multi){ target.syll = true; target.letters = false; render(); await swing();
+        await speak("Lies das Wort noch einmal, ganz langsam. Schwing dabei die Silben mit. Die rote Silbe schaust du dir besonders genau an."); }
+      else await speak("Lies das Wort noch einmal, ganz langsam, Laut für Laut.");
       break;
+    case 3: {
+      const atStart = !marks.length || marks[0] === 0;
+      const u = atStart ? units[0] : (units.find(x => x.idx.includes(marks[0])) || units[0]);
+      await speak(atStart ? "Wir versuchen das mal zusammen. Ich lese den ersten Laut vor, und du versuchst es dann noch einmal für dich. Wenn du nicht weiterweißt, kannst du mich um Hilfe bitten."
+                          : "Wir versuchen das mal zusammen. Ich lese dir den Laut an der orangen Stelle vor, und du versuchst es dann noch einmal für dich. Wenn du nicht weiterweißt, kannst du mich um Hilfe bitten.");
+      await soundWalk(tok, target, [u]);
+      target.letters = false; render();
+      await speak("Jetzt du.");
+      break;
+    }
     case 4:
-      if(multi){
-        target.letters = false; target.syll = true; render();
-        await speak("Wir schwingen zusammen. Hör gut zu.");
-        await Promise.all([swing(), speak(tok.sylls.join(" … "), {parts: tok.sylls, rate: DATA.settings.rate * 0.85, noRemember:true})]);
-        await speak("Jetzt schwingst du. Lies das Wort.");
-      } else {
-        target.letters = false; render();
-        await speak("Wir lesen es zusammen. Hör gut zu, ich lese ganz langsam.");
-        await speak(tok.word, {rate: Math.max(0.5, DATA.settings.rate * 0.6), noRemember:true});
-        await speak("Jetzt du. Lies das Wort.");
-      }
+      await speak("Ich lese dir jetzt alle Laute nacheinander vor. Schau genau mit.");
+      await soundWalk(tok, target, units);
+      await speak("Und jetzt ziehen wir die Laute ganz langsam zusammen.");
+      target.letters = false; render();
+      await speak(tok.word, {rate: 0.6, noRemember:true});
+      target.letters = false; render();
+      await speak("Jetzt du. Lies das Wort.");
       break;
     case 5:
-      await speak("Hör gut zu.");
-      await speak(tok.word, {noRemember:true});
-      await speak("Lies das Wort jetzt nach.");
+      if(multi){
+        target.letters = false; target.syll = true; render();
+        await speak("Wir lesen es zusammen, Silbe für Silbe. Hör gut zu.");
+        await Promise.all([swing(), speak(tok.sylls.join(" … "), {parts: tok.sylls, rate: DATA.settings.rate * 0.8, noRemember:true})]);
+      } else {
+        await speak("Hör gut zu, ich lese es ganz langsam.");
+        await speak(tok.word, {rate: Math.max(0.55, DATA.settings.rate * 0.65), noRemember:true});
+      }
+      await speak("Lies es mir jetzt nach.");
       break;
   }
 }
+const SILENCE = "Ich habe nichts gehört. Du kannst lesen, wenn du bereit bist. Wenn etwas schwer ist, tipp auf die Hand oder sag es mir mit der Sprechblase.";
 
-/* Rückgabe: true (richtig), false (nach allen Stufen nicht), "skip" | "stop" */
 async function wordLoop(tok, rec, opts = {}){
   let stageNo = opts.startStage || 0;
-  const inFocus = !!opts.inFocus, tokens = [tok], us = {};
-  if(stageNo > 0){ rec.maxStage = Math.max(rec.maxStage, stageNo); await doStage(stageNo, tok, inFocus, opts.gm); }
+  const inFocus = !!opts.inFocus, tokens = [tok];
+  let lastGm = opts.gm || [];
+  if(stageNo > 0){ rec.maxStage = Math.max(rec.maxStage, stageNo); await doStage(stageNo, tok, inFocus, lastGm); }
   while(true){
     const a = await waitAction(["read","help","talk"]);
     if(a === "talk"){ const r = await talkFlow(); if(r !== "continue") return r; continue; }
@@ -1148,30 +1324,32 @@ async function wordLoop(tok, rec, opts = {}){
       stageNo = stageNo < 3 ? 3 : Math.min(stageNo + 1, 5);
       rec.maxStage = Math.max(rec.maxStage, stageNo);
       await speak("Gut, dass du fragst!");
-      await doStage(stageNo, tok, inFocus); continue;
+      await doStage(stageNo, tok, inFocus, lastGm); continue;
     }
     const res = await capture(tokens);
+    if(res.unassessed){ rec.unassessed = true; await speak("Danke fürs Vorlesen!"); return true; }
     if(res.silent){ await speak(SILENCE); continue; }
     const ev = evaluate(tokens, res);
-    const feel = !ev.ok && res.heard ? feelingOf(res.heard) : null; // z. B. „keine Lust“ statt des Wortes
+    const feel = !ev.ok && res.heard ? feelingOf(res.heard) : null;
     if(feel && feel !== "gut"){ const r = await talkFlow(res.heard); if(r !== "continue") return r; continue; }
     rec.attempts++; noteRec(rec, tokens, res, ev);
     if(!inFocus && rec.firstTry === null) rec.firstTry = ev.ok;
     if(ev.ok){
       hop();
-      if(inFocus){ current.focus.gm = []; render(); await speak(pick(["Genau! Jetzt passt es.","Super, jetzt stimmt es."])); }
+      if(inFocus){ current.focus.gm = []; render(); await speak(pick(["Genau! Jetzt passt es.","Super, jetzt stimmt jeder Laut."])); }
       else {
         current.gmarks = null; current.letters = false;
-        const p = rec.pic || pictoFor(tok.word); if(p){ current.reveal = p; }
+        const p = rec.pic || pictoFor(tok.word); if(p) current.reveal = p;
         render();
-        await speak(pick(PRAISE_WORD)(tok.word) + (stageNo >= 3 ? " Du hast nicht aufgegeben." : ""));
+        await speak(praiseWord(tok, stageNo, rec));
       }
       return true;
     }
+    lastGm = ev.letters[0] || [];
     stageNo++;
     if(stageNo > 5) return false;
     rec.maxStage = Math.max(rec.maxStage, stageNo);
-    await doStage(stageNo, tok, inFocus, ev.letters[0] || []);
+    await doStage(stageNo, tok, inFocus, lastGm);
   }
 }
 
@@ -1182,20 +1360,20 @@ async function practiceWord(item, kind){
   const tokens = parse(text);
   const rec = newRec(kind, text);
   rec.pic = (typeof item === "object" && item.pic) || pictoFor(tokens[0].word);
-  current = {kind: kind === "syll" ? "syll" : "word", tokens, syll: kind === "syll", syllAllowed: true, marks:new Set()};
+  current = {kind: kind === "syll" ? "syll" : "word", tokens, syll: kind === "syll" || session.lvl <= 2, syllAllowed: true, marks:new Set()};
   render();
-  if(kind === "syll") await swing();
+  if(current.syll && kind === "syll") await swing();
   const ok = await wordLoop(tokens[0], rec);
   if(ok === "skip"){ rec.skipped = true; return rec; }
   if(ok === "stop"){ session.stop = true; rec.skipped = true; return rec; }
-  if(!ok){ rec.problem.push(tokens[0].word); await speak("Das Wort ist noch schwer. Das üben wir noch einmal. Du hast dich toll angestrengt."); }
+  if(!ok){ rec.problem.push(tokens[0].word); await speak("Das Wort ist noch schwer. Das üben wir beim nächsten Mal wieder. Du hast dich toll angestrengt!"); }
   return rec;
 }
 
 async function practiceMulti(kind, text, extra = {}){
   const tokens = parse(text);
   const rec = newRec(kind, text);
-  current = Object.assign({kind, tokens, syll:false, syllAllowed:true, marks:new Set(), gmarks:{}}, extra);
+  current = Object.assign({kind, tokens, syll: session.lvl <= 2, syllAllowed:true, marks:new Set(), gmarks:{}}, extra);
   render();
   let sStage = 0, wrong = [], letters = {};
   const us = {};
@@ -1206,10 +1384,11 @@ async function practiceMulti(kind, text, extra = {}){
       rec.help++;
       await speak("Gut, dass du fragst!");
       if(wrong.length){ const r = await focusWords(tokens, wrong, letters, rec); if(r) return rec; await speak(kind === "text" ? "Jetzt lies den Text noch einmal." : "Jetzt lies den ganzen Satz noch einmal."); sStage = Math.max(sStage, 3); }
-      else await speak("Lies langsam, Wort für Wort. Lange Wörter kannst du mit der Hand schwingen. Mit dem Silben-Knopf siehst du die Silben.");
+      else { current.syll = true; render(); await swing(); await speak("Lies langsam, Wort für Wort. Die Silben habe ich dir bunt gemacht. Schwing lange Wörter mit der Hand."); }
       continue;
     }
     const res = await capture(tokens);
+    if(res.unassessed){ rec.unassessed = true; await speak("Danke fürs Vorlesen!"); return rec; }
     if(res.silent){ await speak(SILENCE); continue; }
     const ev = evaluate(tokens, res);
     const feel = res.heard ? feelingOf(res.heard) : null;
@@ -1219,44 +1398,42 @@ async function practiceMulti(kind, text, extra = {}){
     if(rec.firstTry === null) rec.firstTry = ev.ok;
     if(ev.ok){
       current.marks.clear(); current.gmarks = {}; render(); hop();
-      await speak(kind === "text" ? "Toll! Du hast den ganzen Text genau gelesen." : pick(PRAISE_SENT));
+      await speak(praiseMulti(kind, tokens, rec));
       return rec;
     }
-    // höchstens 1–2 schwierige Wörter (die längsten)
     wrong = ev.wrong.slice().sort((x,y) => tokens[y].word.length - tokens[x].word.length).slice(0,2).sort((x,y)=>x-y);
     letters = ev.letters;
     wrong.forEach(i => { const w = tokens[i].word; if(!rec.problem.includes(w)) rec.problem.push(w); });
     if(sStage === 0){
       sStage = 1; current.marks = new Set(wrong); current.gmarks = {}; wrong.forEach(i => current.gmarks[i] = letters[i] || []); render(); shake();
       const withLetters = wrong.some(i => (letters[i] || []).length);
-      await speak((wrong.length > 1 ? "Schau dir die markierten Wörter noch einmal genau an." : "Schau dir das markierte Wort noch einmal genau an.") +
-        (withLetters ? " Die orange Stelle im Wort stimmt noch nicht. Welcher Laut ist das?" : " Da stimmt etwas nicht."));
+      await speak((wrong.length > 1 ? "Schau dir die gelb markierten Wörter noch einmal genau an." : "Schau dir das gelb markierte Wort noch einmal genau an.") +
+        (withLetters ? " Die orange Stelle im Wort stimmt noch nicht. Welcher Laut ist das?" : " Da stimmt etwas noch nicht."));
     } else if(sStage === 1){
-      sStage = 2; current.marks = new Set(wrong); render();
-      await speak(kind === "text" ? "Lies den Text noch einmal. Achte auf die markierten Wörter." : "Lies den Satz noch einmal.");
+      sStage = 2; current.marks = new Set(wrong); current.syll = true; render(); await swing();
+      await speak(kind === "text" ? "Lies den Text noch einmal. Achte auf die markierten Wörter. Die rote Silbe schaust du dir besonders genau an." : "Lies den Satz noch einmal, ganz langsam. Die rote Silbe schaust du dir besonders genau an.");
     } else if(sStage === 2){
       sStage = 3; rec.maxStage = Math.max(rec.maxStage, 3);
       const r = await focusWords(tokens, wrong, letters, rec); if(r) return rec;
       await speak(kind === "text" ? "Jetzt lies den Text noch einmal." : "Jetzt lies den ganzen Satz noch einmal.");
     } else {
       current.marks.clear(); current.gmarks = {}; render();
-      await speak("Du hast dich toll angestrengt. Diese Wörter üben wir noch einmal. Weiter geht es.");
+      await speak("Du hast dich toll angestrengt! Diese Wörter üben wir beim nächsten Mal wieder. Weiter geht es.");
       return rec;
     }
   }
 }
 
-/* Schwierige Wörter einzeln in der „Lupe“ üben (ab Stufe 3). Rückgabe: true, wenn abgebrochen */
 async function focusWords(tokens, idxs, letters, rec){
   for(const i of idxs){
     const tok = tokens[i];
     current.marks = new Set([i]);
     current.focus = {tok, syll:false, letters:false, gm: letters[i] || []};
     render();
-    await speak("Wir schauen uns dieses Wort genau an.");
-    const ok = await wordLoop(tok, rec, {startStage:3, inFocus:true});
+    await speak("Wir schauen uns dieses Wort zusammen genau an.");
+    const ok = await wordLoop(tok, rec, {startStage:3, inFocus:true, gm: letters[i] || []});
     if(ok === "skip" || ok === "stop"){ current.focus = null; if(ok === "stop") session.stop = true; rec.skipped = true; return true; }
-    if(!ok) await speak("Das Wort ist noch schwer. Das üben wir noch einmal.");
+    if(!ok) await speak("Das Wort ist noch schwer. Das üben wir beim nächsten Mal wieder.");
   }
   current.focus = null; current.marks.clear(); current.gmarks = {}; render();
   return false;
@@ -1273,8 +1450,8 @@ async function questions(qs){
           stage.querySelectorAll(".card").forEach(b => b.onclick = async () => {
             if(speaking) return;
             tries++; const o = order[+b.dataset.i];
-            if(o.right){ b.classList.add("right"); rec.firstTry = rec.firstTry ?? (tries===1); rec.attempts = tries; hop(); await speak("Richtig! Gut gelesen und gut aufgepasst."); resolve(); }
-            else { b.classList.add("wrong"); if(rec.firstTry===null) rec.firstTry = false; await speak("Hm, schau noch einmal genau. Was stand im Text?"); }
+            if(o.right){ b.classList.add("right"); rec.firstTry = rec.firstTry ?? (tries===1); rec.attempts = tries; hop(); await speak("Richtig! Du hast genau gelesen und gut aufgepasst."); resolve(); }
+            else { b.classList.add("wrong"); if(rec.firstTry===null) rec.firstTry = false; await speak("Hm, schau noch einmal in den Text. Was stand dort?"); }
           });
         }};
       render(); speak(q.q);
@@ -1284,8 +1461,10 @@ async function questions(qs){
   return recs;
 }
 
-/* ---------------- KI: Texte zum Wunschthema (Claude) ---------------- */
-let anthropicLoading = null;
+/* =====================================================================
+   KI: eigene Texte zum Interesse des Kindes (Claude)
+   ===================================================================== */
+let anthropicLoading = null, aiLastError = "";
 function loadAnthropic(){
   if(window.Anthropic) return Promise.resolve(true);
   if(!anthropicLoading) anthropicLoading = loadScript("anthropic-sdk.min.js").then(ok => { if(!ok) anthropicLoading = null; return ok && !!window.Anthropic; });
@@ -1294,50 +1473,59 @@ function loadAnthropic(){
 const GEN_SYSTEM = `Du schreibst Übungsmaterial für eine Lese-App. Die Kinder sind in der 2. Klasse und lernen Deutsch als Zweitsprache. Sie üben genaues lautes Lesen.
 
 Regeln:
-- Schreibe nur in einfachem, korrektem Deutsch. Kurze Sätze, meist Hauptsätze, höchstens ein Nebensatz.
-- Markiere in JEDEM mehrsilbigen Wort die Sprechsilben mit Bindestrich, z. B. "Schnee-mann", "Di-no-sau-ri-er", "ge-spielt". Einsilbige Wörter bleiben ohne Bindestrich. Sonst keine Bindestriche.
-- Keine Emojis im Lesetext, in den Wörtern oder in den Sätzen.
+- Einfaches, korrektes Deutsch. Kurze Sätze. Kindgerecht, freundlich, motivierend.
+- Markiere in JEDEM mehrsilbigen Wort die Sprechsilben mit Bindestrich, z. B. "Schnee-mann", "Di-no-sau-ri-er", "ge-spielt". Einsilbige Wörter ohne Bindestrich. Sonst keine Bindestriche.
+- Keine Emojis in Wörtern, Sätzen oder Text.
 - Keine sensiblen oder verstörenden Inhalte: keine Gewalt, kein Tod, kein Sterben, kein Sex, keine Krankheiten, keine Drogen, kein Alkohol, nichts Gruseliges. Keine Markennamen, keine echten Personen.
-- Ist das Wunschthema ungeeignet oder nicht kindgerecht, setze "ok" auf false und lasse die übrigen Felder leer.
-- Stil wie in diesem Beispiel: "Hoch oben über den Dächern hängt eine graue Wolke. Die Luft ist kalt geworden. Sehr kalt. Dann löst sich etwas aus der Wolke. Eine kleine Schneeflocke."
+- Ist das Thema ungeeignet, setze "ok" auf false und lasse die übrigen Felder leer.
+- Stilvorbild: "Hoch oben über den Dächern hängt eine graue Wolke. Die Luft ist kalt geworden. Sehr kalt. Dann löst sich etwas aus der Wolke. Eine kleine Schneeflocke."
 
-Niveaus:
-1 = kurze, lautgetreue Wörter (1–2 Silben), Sätze mit 3–5 Wörtern, Text mit 3 Sätzen.
-2 = Wörter mit 2–3 Silben, Sätze mit 5–8 Wörtern, Text mit 5 Sätzen.
-3 = auch längere Wörter und Komposita, Sätze mit bis zu 12 Wörtern, Text mit 7–8 Sätzen, auch wörtliche Rede.
+Fünf Niveaustufen (Stufe 3 ist die Basisaufgabe):
+1 = Wörter mit 1–2 Silben, höchstens 4 Buchstaben, lautgetreu; Sätze mit 3–4 Wörtern; Text mit 3 kurzen Sätzen.
+2 = Wörter bis 2 Silben, bis 6 Buchstaben, erste Buchstabengruppen (sch, ei, au); Sätze mit 4–5 Wörtern; Text mit 4 Sätzen.
+3 = Wörter mit 2–3 Silben; Sätze mit 5–7 Wörtern; Text mit 5 Sätzen.
+4 = Wörter mit 3 und mehr Silben, zusammengesetzte Wörter; Sätze mit 7–10 Wörtern; Text mit 6 Sätzen.
+5 = lange zusammengesetzte Wörter; Sätze bis 12 Wörter mit Nebensatz oder wörtlicher Rede; Text mit 7–9 Sätzen.
 
-Liefere: einen kurzen Titel (mit Silben-Bindestrichen), ein passendes Emoji als Bild zum Thema, 6 Wörter zum Thema (je mit passendem Emoji), 4 Sätze, einen kurzen Text und 2 Verständnisfragen mit einer richtigen und zwei falschen kurzen Antworten (Fragen und Antworten ohne Bindestriche).`;
-const GEN_SCHEMA = {type:"object", additionalProperties:false, required:["ok","title","emoji","words","sentences","text","questions"], properties:{
+Liefere zum Thema: einen kurzen Titel (mit Silben-Bindestrichen), ein passendes Emoji, 10 Wörter in gemischter Länge (je mit passendem Emoji), Sätze mit Angabe der Stufe (je 2 Sätze für die genannte Stufe und die Stufen direkt darunter und darüber), und je einen Text für die genannte Stufe und die Stufe darüber (wenn es sie gibt), jeweils mit 2 Verständnisfragen mit einer richtigen und zwei falschen kurzen Antworten (Fragen und Antworten ohne Bindestriche).`;
+const GEN_SCHEMA = {type:"object", additionalProperties:false, required:["ok","title","emoji","words","sentences","texts"], properties:{
   ok:{type:"boolean"}, title:{type:"string"}, emoji:{type:"string"},
   words:{type:"array", items:{type:"object", additionalProperties:false, required:["w","emoji"], properties:{w:{type:"string"}, emoji:{type:"string"}}}},
-  sentences:{type:"array", items:{type:"string"}}, text:{type:"string"},
-  questions:{type:"array", items:{type:"object", additionalProperties:false, required:["q","right","wrong1","wrong2"], properties:{q:{type:"string"}, right:{type:"string"}, wrong1:{type:"string"}, wrong2:{type:"string"}}}}
+  sentences:{type:"array", items:{type:"object", additionalProperties:false, required:["lvl","t"], properties:{lvl:{type:"integer"}, t:{type:"string"}}}},
+  texts:{type:"array", items:{type:"object", additionalProperties:false, required:["lvl","title","t","questions"], properties:{lvl:{type:"integer"}, title:{type:"string"}, t:{type:"string"},
+    questions:{type:"array", items:{type:"object", additionalProperties:false, required:["q","right","wrong1","wrong2"], properties:{q:{type:"string"}, right:{type:"string"}, wrong1:{type:"string"}, wrong2:{type:"string"}}}}}}}
 }};
-async function generateMaterial(wish, level){
-  if(!(await loadAnthropic())) throw new Error("SDK nicht geladen");
+async function generateMaterial(topic, level){
+  if(!(await loadAnthropic())) throw new Error("Anthropic-SDK konnte nicht geladen werden");
   const client = new window.Anthropic({apiKey: DATA.settings.aiKey, dangerouslyAllowBrowser: true});
-  const call = client.beta.messages.create({
+  const req = {
     model: "claude-opus-5-5",
     max_tokens: 16000,
-    betas: ["server-side-fallback-2026-07-01"],
-    fallbacks: "default",
     output_config: {effort: "low", format: {type: "json_schema", schema: GEN_SCHEMA}},
     system: GEN_SYSTEM,
-    messages: [{role: "user", content: `Wunschthema des Kindes: "${wish.slice(0, 80)}"\nNiveau: ${level}`}]
-  });
-  const resp = await Promise.race([call, new Promise((_, rej) => setTimeout(() => rej(new Error("Zeitüberschreitung")), 60000))]);
+    messages: [{role: "user", content: `Thema (Interesse des Kindes): "${topic.slice(0, 80)}"\nStufe: ${level}`}]
+  };
+  const timeout = () => new Promise((_, rej) => setTimeout(() => rej(new Error("Zeitüberschreitung")), 90000));
+  let resp;
+  try{
+    resp = await Promise.race([client.beta.messages.create(Object.assign({betas: ["server-side-fallback-2026-07-01"], fallbacks: "default"}, req)), timeout()]);
+  }catch(e){
+    if(e && (e.status === 400 || e.status === 404)) resp = await Promise.race([client.messages.create(req), timeout()]);   // ohne Fallback-Beta erneut
+    else throw e;
+  }
   if(resp.stop_reason === "refusal") return null;
-  const txt = resp.content.filter(b => b.type === "text").map(b => b.text).join("");
-  const d = JSON.parse(txt);
+  const d = JSON.parse(resp.content.filter(b => b.type === "text").map(b => b.text).join(""));
   if(!d.ok) return null;
-  const all = [d.title, d.text, ...d.sentences, ...d.words.map(w => w.w)].join(" ");
-  if(SENSITIVE.test(plain(all))) return null;                       // zweite Sicherung
+  const all = [d.title, ...d.texts.map(t => t.t), ...d.sentences.map(s => s.t), ...d.words.map(w => w.w)].join(" ");
+  if(SENSITIVE.test(plain(all))) return null;
   const clean = s => s.replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, "").trim();
+  const texts = {};
+  for(const t of d.texts) texts[clampLvl(t.lvl)] = {title: t.title, pic: d.emoji, t: clean(t.t), q: t.questions.map(q => ({q: q.q, a: [q.right, q.wrong1, q.wrong2]}))};
   return {
-    name: plain(d.title), icon: d.emoji || "📖", generated: true, wish,
+    name: plain(d.title), icon: d.emoji || "📖", generated: true, wish: topic,
     words: d.words.filter(w => w.w && !/\s/.test(w.w.trim())).map(w => ({w: clean(w.w), pic: w.emoji})),
-    sentences: d.sentences.map(t => ({lvl: level, t: clean(t)})),
-    texts: {[level]: {title: d.title, pic: d.emoji, t: clean(d.text), q: d.questions.map(q => ({q: q.q, a: [q.right, q.wrong1, q.wrong2]}))}}
+    sentences: d.sentences.map(s => ({lvl: clampLvl(s.lvl), t: clean(s.t)})),
+    texts
   };
 }
 
@@ -1362,27 +1550,36 @@ async function startScreen(){
   if(choice === "new") await newChild(); else { child = DATA.children[choice]; await welcomeBack(); }
 }
 
-/* Erklärung der Knöpfe – am Anfang (Feedback: zusätzliche Erklärung zum Mikrofon) */
+/* Erklärung mit genau den Symbolen, die auch unten auf den Knöpfen stehen */
 async function explainButtons(short){
-  const mic = $("#btnMic");
-  current = {kind:"html", html:`<div class="title">So funktioniert es</div><div style="font-size:24px;line-height:1.8;text-align:left">🎤 Tippen – sprechen – tippen<br>👋 Silben sehen<br>✋ Hilfe<br>💬 Mir etwas sagen</div>`}; render();
-  mic.classList.add("demo");
-  await speak(short ? "Denk dran: Tipp auf das Mikrofon, dann lies. Wenn du fertig bist, tipp noch einmal. Ich unterbreche dich nicht."
-    : "So funktioniert das Mikrofon: Tipp auf den orangen Knopf. Dann sprichst oder liest du. Ich unterbreche dich nicht. Du hast so viel Zeit, wie du brauchst. Wenn du fertig bist, tipp noch einmal auf den Knopf.");
-  mic.classList.remove("demo");
-  if(!short) await speak("Mit dem Silben-Knopf siehst du die Silben in bunten Farben. Mit der Hand bekommst du Hilfe. Und mit der Sprechblase kannst du mir jederzeit sagen, wie es dir geht.");
+  const icon = id => $(id + " .btn").innerHTML;
+  const row = (id, text) => `<div style="display:flex;align-items:center;gap:16px;margin:8px 0" data-row="${id}"><span class="ctl" style="pointer-events:none"><span class="btn" style="width:64px;height:64px;${id === "#btnMic" ? "background:var(--fox);border-color:var(--fox-dark);color:#fff" : ""}">${icon(id)}</span></span><span style="font-size:24px">${text}</span></div>`;
+  const rows = [["#btnMic","Tippen, sprechen, wieder tippen"],["#btnSyll","Silben bunt sehen"],["#btnHelp","Hilfe holen"],["#btnTalk","Mir sagen, wie es dir geht"],["#btnListen","Noch einmal anhören"]];
+  current = {kind:"html", html:`<div class="title">So funktioniert es</div><div style="text-align:left">${rows.map(r => row(r[0], r[1])).join("")}</div>`}; render();
+  const highlight = async (id, text) => {
+    stage.querySelectorAll("[data-row]").forEach(el => el.style.opacity = el.dataset.row === id ? "1" : ".35");
+    $(id).classList.add("demo"); if(id === "#btnMic") $(id).classList.add("demo");
+    await speak(text);
+    $(id).classList.remove("demo");
+  };
+  if(short){ await highlight("#btnMic", "Denk dran: Tipp auf das Mikrofon, dann lies. Wenn du fertig bist, tipp noch einmal. Ich unterbreche dich nicht."); return; }
+  await highlight("#btnMic", "Das ist das Mikrofon. Tipp darauf, dann sprichst oder liest du. Ich unterbreche dich nicht. Du hast so viel Zeit, wie du brauchst. Wenn du fertig bist, tipp noch einmal darauf.");
+  await highlight("#btnSyll", "Mit den zwei bunten Bögen siehst du die Silben in Farben.");
+  await highlight("#btnHelp", "Mit der Hand bekommst du Hilfe.");
+  await highlight("#btnTalk", "Mit der Sprechblase kannst du mir jederzeit sagen, wie es dir geht.");
+  await highlight("#btnListen", "Und mit dem Lautsprecher hörst du noch einmal, was ich gesagt habe.");
 }
 
 async function newChild(){
   current = {kind:"html", html:""}; render();
   await say("Hallo! Ich bin LeseFuchs, dein Lesepartner. Wir üben zusammen das Lesen. Du liest mir Wörter und Sätze vor.",
-            "Wenn du einen Fehler machst, ist das völlig in Ordnung. Fehler sind Helfer. Ich bin da, um dir zu helfen.");
+            "Wenn du einen Fehler machst, ist das völlig in Ordnung. Fehler sind Helfer! Ich bin da, um dir zu helfen.");
   await explainButtons(false);
-  const name = await askFantasyName();      // Nachricht 1: Fantasiename
-  child = {id: Date.now().toString(36), name: name[0], icon: name[1], level: 2, diag: null, sessions: [], created: new Date().toISOString()};
+  const name = await askFantasyName();
+  child = {id: Date.now().toString(36), name: name[0], icon: name[1], level: 3, diag: null, sessions: [], focusAreas: [], created: new Date().toISOString()};
   DATA.children.push(child); saveData(); setWho(child);
   await speak(`Super, ${child.name}! Das ist ein toller Name.`);
-  await askTopic();                          // Nachricht 2: Interessen (getrennt)
+  await askTopic();
   await diagnose();
   await practiceSession();
 }
@@ -1390,7 +1587,7 @@ async function newChild(){
 async function welcomeBack(){
   setWho(child);
   current = {kind:"html", html:""}; render();
-  await speak(`Hallo ${child.name}! Schön, dass du wieder da bist. Fehler sind Helfer. Wir üben zusammen.`);
+  await speak(`Hallo ${child.name}! Schön, dass du wieder da bist. Fehler sind Helfer, und wir üben zusammen.`);
   await explainButtons(true);
   await askTopic();
   if(!child.diag) await diagnose();
@@ -1402,6 +1599,10 @@ function cleanName(t){
   let s = t.replace(/\b(ich heiße|ich heisse|ich bin|mein name ist|mein fantasiename ist|heiße|heisse|der|die|das)\b/gi, " ").replace(/[^\p{L}\s-]/gu, " ").trim();
   const words = s.split(/\s+/).filter(Boolean).slice(0, 3);
   return words.map(w => w[0].toUpperCase() + w.slice(1)).join(" ").slice(0, 24);
+}
+function cleanWish(t){
+  const s = t.toLowerCase().replace(/\b(ich|möchte|will|würde|gerne|gern|über|von|etwas|was|lesen|bitte|mag|am liebsten|liebe|interessiere|mich|für|einen|eine|ein|den|die|das|der|mit|und|text)\b/g, " ").replace(/[^\p{L}\s-]/gu, " ").replace(/\s+/g, " ").trim();
+  return s ? s.split(" ").slice(0, 4).map(w => w[0].toUpperCase() + w.slice(1)).join(" ") : "";
 }
 async function askFantasyName(){
   const used = new Set(DATA.children.map(c => c.name));
@@ -1434,55 +1635,71 @@ async function askFantasyName(){
   }
 }
 
+/* Thema: Das Kind nennt sein Interesse. Mit KI-Schlüssel schreibt der Fuchs eigene Texte dazu (auch zu den Bild-Themen). */
 async function askTopic(){
   const options = Object.entries(TOPICS).map(([k,t]) => ({key:k, icon:t.icon, label:t.name, words:t.keys}));
   const c = DATA.custom;
   if(c && (c.words.length || c.sentences.length || c.text)) options.push({key:"custom", icon:c.pic && !/^data:/.test(c.pic) ? c.pic : "📄", label:c.title || "Texte von deiner Lehrkraft", words:(c.title||"").toLowerCase().split(/\s+/).filter(w=>w.length>3)});
+  if(hasAI()) options.push({key:"wish", icon:"✨", label:"Etwas anderes", words:["anderes","etwas anderes"]});
   let material = null, key = null;
-  current = {kind:"html", html:""}; render();
   while(!material){
-    const sayText = hasAI() && canHear()
-      ? "Worüber möchtest du heute lesen? Sag mir dein Lieblingsthema. Zum Beispiel Dinosaurier, Pferde oder Weltraum. Oder tipp auf ein Bild."
-      : "Worüber liest du gerne? Tipp auf ein Bild" + (canHear() ? " oder sag es mir." : ".");
-    // eigene Abfrage, damit auch freie Wünsche ankommen
     let picked = null;
-    current = {kind:"html", html:`<div class="title">Worüber möchtest du lesen?</div><div class="grid">${options.map((o,i)=>`<button class="card" data-i="${i}"><span class="big">${esc(o.icon)}</span>${esc(o.label)}</button>`).join("")}</div>${canHear() ? `<div class="hint">Tipp auf das Mikrofon und sag es mir – oder tipp auf ein Bild.</div>` : ""}`,
+    current = {kind:"html", html:`<div class="title">Worüber möchtest du lesen?</div><div class="grid">${options.map((o,i)=>`<button class="card" data-i="${i}"><span class="big">${esc(o.icon)}</span>${esc(o.label)}</button>`).join("")}</div>${canHear() ? `<div class="hint">Tipp auf das Mikrofon und sag mir, was dich interessiert – oder tipp auf ein Bild.</div>` : ""}`,
       onRender(){ stage.querySelectorAll(".card").forEach(b => b.onclick = () => { if(speaking || listening) return; picked = options[+b.dataset.i]; actionResolver && actionResolver("card"); }); }};
     render();
-    await speak(sayText);
+    await speak(hasAI() && canHear()
+      ? "Worüber möchtest du heute lesen? Sag mir, was dich interessiert. Zum Beispiel Dinosaurier, Pferde, Fußball oder der Weltraum. Dann schreibe ich dir einen Text dazu. Oder tipp auf ein Bild."
+      : "Worüber liest du gerne? Tipp auf ein Bild" + (canHear() ? " oder sag es mir." : "."));
     const a = await waitAction(canHear() ? ["read","card"] : ["card"]);
-    if(a === "card"){ key = picked.key; material = key === "custom" ? customMaterial() : TOPICS[key]; break; }
-    const text = await listenFree();
-    if(!text){ await speak("Ich habe nichts gehört."); continue; }
-    if(SENSITIVE.test(text)){ await speak("Das gehört nicht zu unserem Lese-Training. Such dir bitte ein anderes Thema aus."); continue; }
-    const m = matchOption(text, options);
-    if(m){ key = m.key; material = key === "custom" ? customMaterial() : TOPICS[key]; break; }
+    let wish = null;
+    if(a === "card"){
+      if(picked.key === "custom"){ key = "custom"; material = customMaterial(); break; }
+      if(picked.key === "wish"){
+        if(!canHear()){ await speak("Dafür brauche ich das Mikrofon. Tipp bitte auf ein Bild."); continue; }
+        current = {kind:"html", html:`<div class="title">Was interessiert dich?</div><div class="hint">Tipp auf das Mikrofon und sag es mir.</div>`}; render();
+        await speak("Was interessiert dich? Tipp auf das Mikrofon und sag es mir.");
+        await waitAction(["read"]);
+        const t = await listenFree();
+        if(!t){ await speak("Ich habe nichts gehört."); continue; }
+        if(SENSITIVE.test(t)){ await speak("Das gehört nicht zu unserem Lese-Training. Such dir bitte ein anderes Thema aus."); continue; }
+        wish = cleanWish(t) || t; key = "ai";
+      } else { key = picked.key; wish = TOPICS[key].name; }
+    } else {
+      const text = await listenFree();
+      if(!text){ await speak("Ich habe nichts gehört."); continue; }
+      if(SENSITIVE.test(text)){ await speak("Das gehört nicht zu unserem Lese-Training. Such dir bitte ein anderes Thema aus."); continue; }
+      const m = matchOption(text, options.filter(o => o.key !== "wish"));
+      if(m){ key = m.key; if(key === "custom"){ material = customMaterial(); break; } wish = TOPICS[key].name; }
+      else { wish = cleanWish(text) || text; key = "ai"; }
+    }
     if(hasAI()){
-      const wish = cleanName(text.replace(/\b(ich möchte|ich will|über|von|lesen|gerne|bitte|etwas|was)\b/gi, " ")) || text;
       current = {kind:"html", html:`<div class="title">${esc(wish)}</div><div class="hint" style="font-size:22px">Ich schreibe dir einen Text<span class="dots"></span></div>`}; render();
       $("#fox").classList.add("thinking");
-      const sp = speak(`${wish}? Tolle Idee! Ich schreibe dir jetzt Wörter, Sätze und einen kleinen Text. Einen Moment bitte.`);
-      try{ material = await generateMaterial(wish, child.level); }catch(e){ material = null; updateStatus("KI nicht erreichbar: " + String(e.message || e).slice(0, 60)); }
+      const sp = speak(`${wish}? Tolle Idee! Ich schreibe dir jetzt Wörter, Sätze und einen kleinen Text dazu. Einen Moment bitte.`);
+      try{ material = await generateMaterial(wish, child.level); aiLastError = material ? "" : "Thema abgelehnt"; }
+      catch(e){ material = null; aiLastError = String(e.message || e).slice(0, 160); updateStatus("KI-Texte gerade nicht verfügbar"); }
       await sp; $("#fox").classList.remove("thinking");
-      if(material){ key = "ai"; break; }
-      await speak("Dazu habe ich leider keinen passenden Text. Such dir bitte ein anderes Thema aus oder tipp auf ein Bild.");
+      if(material){ if(key !== "ai" && TOPICS[key]) material.fallback = key; key = key === "ai" ? "ai" : key; break; }
+      if(key && TOPICS[key]){ material = TOPICS[key]; await speak("Ich nehme heute Texte aus meiner Sammlung."); break; }
+      await speak("Dazu kann ich gerade keinen Text schreiben. Such dir bitte ein Thema mit Bild aus.");
     } else {
+      if(key && TOPICS[key]){ material = TOPICS[key]; break; }
       await speak("Dazu habe ich noch keine Texte. Tipp bitte auf ein Bild.");
     }
   }
-  session = {date: new Date().toISOString(), topic: key, topicName: material.name, levelBefore: child.level, records: [], material};
+  session = {date: new Date().toISOString(), topic: key, topicName: material.name, levelBefore: child.level, lvl: child.level, records: [], material};
   await speak(`Toll! Heute lesen wir über ${material.name}.`);
 }
 function customMaterial(){
   const c = DATA.custom;
-  return {name: c.title || "die Texte von deiner Lehrkraft", icon:"📄", custom:true,
+  return {name: c.title || "die Texte von deiner Lehrkraft", icon: c.pic || "📄", custom:true,
     words: c.words, sentences: c.sentences.map(t => ({lvl:0, t})), texts: c.text ? {0:{title:c.title, pic:c.pic, t:c.text, q:[]}} : {}};
 }
 
 async function diagnose(){
   setProgress(null);
   await speak("Zuerst möchte ich hören, wie du liest. Lies mir ein paar Wörter vor. Tipp auf das Mikrofon und lies das Wort. Wenn du fertig bist, tipp noch einmal.");
-  const diag = {date: new Date().toISOString(), words: [], sentenceWrong: []};
+  const diag = {date: new Date().toISOString(), words: [], sentences: [], sentenceWrong: []};
   const readOnce = async (tokens) => {
     const us = {};
     while(true){
@@ -1490,6 +1707,7 @@ async function diagnose(){
       if(a === "help"){ await speak("Das ist nicht schlimm. Lies es so gut, wie du kannst."); continue; }
       if(a === "talk"){ await talkFlow(); continue; }
       const res = await capture(tokens);
+      if(res.unassessed) return {res, ev:{ok:true, wrong:[], letters:{}, detail:[]}, unassessed:true};
       if(res.silent){ await speak("Ich habe nichts gehört. Lies es so gut, wie du kannst, wenn du bereit bist."); continue; }
       const ev = evaluate(tokens, res);
       if(uncertain(tokens, res, ev, us)){ await speak(UNSURE); continue; }
@@ -1499,78 +1717,120 @@ async function diagnose(){
   for(const w of DIAG.words){
     const tokens = parse(w);
     current = {kind:"diagword", tokens, marks:new Set()}; render();
-    const {ev} = await readOnce(tokens);
+    const {ev, unassessed} = await readOnce(tokens);
+    if(unassessed) diag.unassessed = true;
     diag.words.push({w: tokens[0].word, ok: ev.ok, g: (ev.letters[0] || []).map(x => segs(tokens[0])[x].g)});
     current.reveal = pictoFor(tokens[0].word); render();
-    await speak(pick(["Danke!","Gut.","Weiter."]));
+    await speak(pick(["Danke!","Prima, weiter geht's.","Danke, das nächste Wort."]));
   }
-  await speak("Danke! Jetzt liest du mir einen Satz vor.");
-  const st = parse(DIAG.sentence);
-  current = {kind:"diagsentence", tokens: st, marks:new Set()}; render();
-  const {res, ev} = await readOnce(st);
-  diag.sentenceWrong = ev.wrong.map(i => st[i].word);
-  const tr = {}; noteRec(tr, st, res, ev); if(tr.timing) diag.timing = tr.timing;
+  await speak("Danke! Jetzt liest du mir drei kurze Sätze vor.");
+  let timing = null;
+  for(const s of DIAG.sentences){
+    const st = parse(s.t);
+    current = {kind:"diagsentence", tokens: st, marks:new Set(), pic: s.pic}; render();
+    const {res, ev} = await readOnce(st);
+    const wrongWords = ev.wrong.map(i => st[i].word);
+    diag.sentences.push({t: plain(s.t), wrong: wrongWords});
+    diag.sentenceWrong.push(...wrongWords);
+    const tr = {}; noteRec(tr, st, res, ev); if(tr.timing && !timing) timing = tr.timing;
+    await speak(pick(["Danke!","Gut gelesen, weiter!","Danke, der nächste Satz."]));
+  }
+  if(timing) diag.timing = timing;
   const errors = diag.words.filter(x => !x.ok).length + diag.sentenceWrong.length;
   diag.errors = errors;
-  diag.areas = areasOf(diag.words.filter(x => !x.ok).map(x => ({w:x.w, g:x.g})).concat(diag.sentenceWrong.map(w => ({w, g:[]})))).map(a => a.name);
-  diag.level = errors <= 1 ? 3 : errors <= 3 ? 2 : 1;
-  child.level = diag.level; child.diag = diag; saveData();
+  const areas = areasOf(diag.words.filter(x => !x.ok).map(x => ({w:x.w, g:x.g})).concat(diag.sentenceWrong.map(w => ({w, g:[]}))));
+  diag.areas = areas.map(a => a.name);
+  diag.level = diag.unassessed ? 3 : (errors === 0 ? 5 : errors === 1 ? 4 : errors <= 3 ? 3 : errors <= 5 ? 2 : 1);
+  child.level = diag.level; child.diag = diag; child.focusAreas = areas.slice(0, 2).map(a => a.id); saveData();
+  if(session) session.lvl = child.level;
   hop();
   await speak("Prima, du hast toll mitgemacht! Jetzt geht es los mit dem Üben.");
 }
 
-function chooseItems(M, level){
-  const toks = M.words.map(x => { const w = typeof x === "string" ? x : x.w; const t = parse(w)[0]; return {item: x, w, s: t.sylls.length, len: t.word.length}; });
-  const fit = {1: t => t.s <= 2 && t.len <= 6, 2: t => t.s <= 3, 3: t => t.s >= 2}[level] || (() => true);
-  let words = shuffle(toks.filter(fit));
-  if(words.length < 5) words = words.concat(shuffle(toks.filter(t => !words.includes(t))));
-  const wordItems = words.slice(0,5);
-  const rest = toks.filter(t => t.s >= 2 && !wordItems.includes(t));
-  const sylFit = {1: t => t.s === 2, 2: t => t.s >= 2 && t.s <= 3, 3: t => t.s >= 3}[level] || (() => true);
-  let syl = shuffle(rest.filter(sylFit));
-  if(syl.length < 3) syl = syl.concat(shuffle(rest.filter(t => !syl.includes(t))));
-  let sents = shuffle(M.sentences.filter(s => s.lvl === level || s.lvl === 0));
-  if(sents.length < 3) sents = sents.concat(shuffle(M.sentences.filter(s => !sents.includes(s) && Math.abs(s.lvl-level) === 1)));
-  const text = M.texts[level] || M.texts[0] || M.texts[2] || Object.values(M.texts)[0] || null;
-  return {wordItems: wordItems.map(t => t.item), sylItems: syl.slice(0,3).map(t => t.item), sentItems: sents.slice(0,3).map(s => s.t), text};
+/* Auswahl passend zur Stufe (Basis 3, Unterstützung 1–2, Erweiterung 4–5) */
+function wordFits(t, level){
+  return ({1: t.s <= 2 && t.len <= 4, 2: t.s <= 2 && t.len <= 6, 3: t.s >= 2 && t.s <= 3 && t.len <= 9, 4: t.s >= 3 || t.len >= 8, 5: t.s >= 3 && t.len >= 9})[level];
+}
+function pickWords(M, level, n, exclude = []){
+  const toks = M.words.map(x => { const w = typeof x === "string" ? x : x.w; const t = parse(w)[0]; return {item: x, w, s: t.sylls.length, len: t.word.length}; })
+    .filter(t => !exclude.includes(t.w));
+  let res = shuffle(toks.filter(t => wordFits(t, level)));
+  for(const d of [1, -1, 2, -2]) if(res.length < n) res = res.concat(shuffle(toks.filter(t => !res.includes(t) && wordFits(t, clampLvl(level + d)))));
+  if(res.length < n) res = res.concat(shuffle(toks.filter(t => !res.includes(t))));
+  return res.slice(0, n);
+}
+function pickSentences(M, level, n){
+  let res = shuffle(M.sentences.filter(s => s.lvl === level || s.lvl === 0));
+  for(const d of [-1, 1, -2, 2]) if(res.length < n) res = res.concat(shuffle(M.sentences.filter(s => !res.includes(s) && s.lvl === level + d)));
+  return res.slice(0, n).map(s => s.t);
+}
+function pickText(M, level){
+  for(const d of [0, -1, 1, -2, 2, -3, 3]) if(M.texts[level + d]) return M.texts[level + d];
+  return M.texts[0] || Object.values(M.texts)[0] || null;
 }
 
 async function practiceSession(){
-  const level = child.level;
-  const it = chooseItems(session.material, level);
-  const steps = []; if(it.wordItems.length) steps.push("words"); if(it.sylItems.length) steps.push("syll"); if(it.sentItems.length) steps.push("sent"); if(it.text) steps.push("text"); steps.push("end");
+  const M = session.material;
+  const fb = M.fallback ? TOPICS[M.fallback] : null;     // KI-Material, ergänzt durch die Sammlung
+  const steps = ["words","syll","sent","text","end"];
   const R = session.records;
-  const pic = session.material.icon;
+  const pic = M.icon;
+  // Feed up für die ganze Sitzung
+  const last = child.sessions[child.sessions.length - 1];
+  await speak(last && last.areas && last.areas.length
+    ? `Unser Ziel heute: genau lesen, Laut für Laut. Beim letzten Mal hast du ${last.areas[0]} geübt. Darauf achten wir heute besonders.`
+    : "Unser Ziel heute: genau lesen, Laut für Laut. Ich helfe dir dabei.");
 
-  if(it.wordItems.length && !session.stop){
+  if(!session.stop){
     setProgress("words", steps);
-    await speak("Jetzt lesen wir Wörter. Tipp auf das Mikrofon und lies das Wort laut vor.");
-    for(const w of it.wordItems){ if(session.stop) break; R.push(await practiceWord(w, "word")); }
-    const again = R.filter(r => r.kind === "word" && r.firstTry === false && !r.skipped).slice(0,2);
+    const items = pickWords(M.words.length ? M : (fb || M), session.lvl, 5);
+    if(items.length) await speak(FEEDUP.words);
+    const recs = [];
+    for(const t of items){ if(session.stop) break; const r = await practiceWord(t.item, "word"); recs.push(r); R.push(r); }
+    const again = recs.filter(r => r.firstTry === false && !r.skipped).slice(0,2);
     if(again.length && !session.stop){
       await speak("Diese Wörter lesen wir noch einmal. So wirst du immer sicherer.");
-      for(const r of again){ if(session.stop) break; const src = it.wordItems.find(x => plain(typeof x === "string" ? x : x.w) === r.text) || r.text; R.push(await practiceWord(src, "repeat")); }
+      for(const r of again){ if(session.stop) break; const src = items.find(t => plain(t.w) === r.text); R.push(await practiceWord(src ? src.item : r.text, "repeat")); }
+    }
+    if(!session.stop) await phaseFeedback("words", recs);
+  }
+  if(!session.stop){
+    setProgress("syll", steps);
+    const used = R.map(r => r.text);
+    const pool = (M.words.filter(x => parse(typeof x === "string" ? x : x.w)[0].sylls.length >= 2).length >= 3) ? M : (fb || M);
+    const items = pickWords(pool, clampLvl(Math.max(session.lvl, 3)), 3, used).filter(t => t.s >= 2);
+    if(items.length){
+      await speak(FEEDUP.syll);
+      const recs = [];
+      for(const t of items){ if(session.stop) break; const r = await practiceWord(t.item, "syll"); recs.push(r); R.push(r); }
+      if(!session.stop) await phaseFeedback("syll", recs);
     }
   }
-  if(it.sylItems.length && !session.stop){
-    setProgress("syll", steps);
-    await speak("Jetzt lesen wir Wörter in Silben. Jede Silbe hat eine eigene Farbe. Schwing jede Silbe mit deiner Hand mit. Dann lies das ganze Wort.");
-    for(const w of it.sylItems){ if(session.stop) break; R.push(await practiceWord(w, "syll")); }
-  }
-  if(it.sentItems.length && !session.stop){
+  if(!session.stop){
     setProgress("sent", steps);
-    await speak("Jetzt lesen wir Sätze. Lies den Satz laut vor. Lass dir Zeit.");
-    for(const s of it.sentItems){ if(session.stop) break; R.push(await practiceMulti("sentence", s, {pic})); }
+    let items = pickSentences(M, session.lvl, 3);
+    if(items.length < 3 && fb) items = items.concat(pickSentences(fb, session.lvl, 3 - items.length));
+    if(items.length){
+      await speak(FEEDUP.sent);
+      const recs = [];
+      for(const s of items){ if(session.stop) break; const r = await practiceMulti("sentence", s, {pic}); recs.push(r); R.push(r); }
+      if(!session.stop) await phaseFeedback("sent", recs);
+    }
   }
-  if(it.text && !session.stop){
+  if(!session.stop){
     setProgress("text", steps);
-    await speak("Jetzt liest du einen kurzen Text. Lass dir Zeit. Lies ihn laut vor.");
-    R.push(await practiceMulti("text", it.text.t, {title: it.text.title, pic: it.text.pic || pic}));
-    const readRecs = R.filter(r => ["sentence","text"].includes(r.kind) && !r.skipped);
-    const stable = readRecs.length && readRecs.filter(r => r.firstTry).length / readRecs.length >= 0.8;
-    if(!session.stop && stable && it.text.q && it.text.q.length){
-      await speak("Du hast schon sehr genau gelesen. Jetzt habe ich Fragen zum Text. Tipp auf die richtige Antwort.");
-      R.push(...await questions(it.text.q));
+    const text = pickText(M, session.lvl) || (fb && pickText(fb, session.lvl));
+    if(text){
+      await speak(FEEDUP.text);
+      const r = await practiceMulti("text", text.t, {title: text.title, pic: text.pic || pic});
+      R.push(r);
+      const readRecs = R.filter(x => ["sentence","text"].includes(x.kind) && !x.skipped && !x.unassessed);
+      const stable = readRecs.length && readRecs.filter(x => x.firstTry).length / readRecs.length >= 0.8;
+      if(!session.stop && stable && session.lvl >= 3 && text.q && text.q.length){
+        await speak("Du hast schon sehr genau gelesen. Jetzt habe ich Fragen zum Text. Tipp auf die richtige Antwort.");
+        R.push(...await questions(text.q));
+      }
+      if(!session.stop) await phaseFeedback("text", [r]);
     }
   }
   setProgress("end", steps);
@@ -1579,13 +1839,12 @@ async function practiceSession(){
 
 async function finishSession(){
   const R = session.records;
-  const graded = R.filter(r => ["word","syll","sentence","text"].includes(r.kind) && !r.skipped);
+  const graded = R.filter(r => ["word","syll","sentence","text"].includes(r.kind) && !r.skipped && !r.unassessed);
   const rate = graded.length ? graded.filter(r => r.firstTry).length / graded.length : 0;
   session.firstTryRate = Math.round(rate * 100);
 
   const sr = await askChoice({title:"Wie gut konntest du heute lesen?", cols:"faces",
-    sayText:"Wir sind fast fertig. Wie gut konntest du heute lesen? Sag es mir oder tipp auf ein Gesicht.",
-    options:[FACES[0], FACES[1], FACES[2]]});
+    sayText:"Wir sind fast fertig. Wie gut konntest du heute lesen? Sag es mir oder tipp auf ein Gesicht.", options:[FACES[0], FACES[1], FACES[2]]});
   session.selfRating = sr.key === "geht" ? "mittel" : sr.key;
   await speak({gut:"Das freut mich!", mittel:"Okay! Du hast fleißig geübt.", schwer:"Danke, dass du das sagst. Mit jedem Üben wird es leichter."}[session.selfRating]);
 
@@ -1597,36 +1856,40 @@ async function finishSession(){
   session.learned = learned.key;
   await speak(`${learned.label}. Super!`);
 
-  // „Weißt du noch, über was die Sätze gehen?“
-  const opts = shuffle(Object.entries(TOPICS).filter(([k]) => k !== session.topic).slice(0, 2).map(([k,t]) => ({key:k, icon:t.icon, label:t.name, words:t.keys}))
-    .concat([{key:session.topic, icon:session.material.icon, label:session.material.name, words:[session.material.name.toLowerCase(), ...(session.material.wish ? [session.material.wish.toLowerCase()] : []), ...((TOPICS[session.topic]||{}).keys || [])]}]));
+  const opts = shuffle(Object.entries(TOPICS).filter(([k]) => k !== session.topic && k !== session.material.fallback).slice(0, 2).map(([k,t]) => ({key:k, icon:t.icon, label:t.name, words:t.keys}))
+    .concat([{key:"_this", icon:session.material.icon, label:session.material.name, words:[session.material.name.toLowerCase(), ...(session.material.wish ? [session.material.wish.toLowerCase()] : []), ...((TOPICS[session.topic]||{}).keys || [])]}]));
   const recall = await askChoice({title:"Weißt du noch, über was die Sätze gehen?", sayText:"Weißt du noch, über was die Sätze gehen?", options:opts});
-  session.topicRecall = recall.key === session.topic;
+  session.topicRecall = recall.key === "_this";
   await speak(session.topicRecall ? "Genau! Darüber haben wir gelesen." : "Schau mal, heute ging es um " + session.material.name + ".");
 
-  // Rückmeldung mit konkreten Übungsbereichen
-  current = {kind:"html", html:`<div class="title">Toll gemacht, ${esc(child.name)}!</div><div style="font-size:70px">⭐⭐⭐</div>`}; render(); hop();
-  const goodWords = shuffle(R.filter(r => ["word","syll"].includes(r.kind) && r.firstTry).map(r => r.text)).slice(0,2);
+  // Abschluss: Feed up – Feed back – Feed forward
   const areas = areasOf(R.flatMap(r => r.errs || []));
+  const goodWords = shuffle(R.filter(r => ["word","syll"].includes(r.kind) && r.firstTry).map(r => r.text)).slice(0,2);
+  const longest = R.filter(r => r.kind === "sentence" && r.firstTry).map(r => r.text).sort((a,b) => b.split(" ").length - a.split(" ").length)[0];
+  current = {kind:"html", html:`<div class="title">Toll gemacht, ${esc(child.name)}!</div><div style="font-size:70px">⭐⭐⭐</div>${areas.length ? `<div class="hint" style="font-size:22px">Nächstes Ziel: ${esc(areas[0].name)}</div>` : ""}`}; render(); hop();
   const lines = [];
-  lines.push(goodWords.length ? `Das hat heute gut geklappt: Du hast ${goodWords.map(w=>"„"+w+"“").join(" und ")} sofort richtig gelesen.` : "Du hast heute fleißig geübt und nicht aufgegeben.");
+  lines.push("Unser Ziel war heute: genau lesen, Laut für Laut.");
+  lines.push(graded.length ? `Du hast ${graded.filter(r => r.firstTry).length} von ${graded.length} Aufgaben gleich beim ersten Mal richtig gelesen.` : "Du hast heute fleißig geübt.");
+  if(goodWords.length) lines.push(`Besonders gut: ${goodWords.map(w=>"„"+w+"“").join(" und ")} hast du sofort richtig gelesen.`);
+  if(longest) lines.push(`Und du kannst schon einen Satz mit ${longest.split(" ").length} Wörtern ohne Fehler lesen. Da kannst du stolz auf dich sein!`);
+  if(child.sessions.length >= 1){
+    const prev = child.sessions[child.sessions.length - 1].firstTryRate;
+    if(session.firstTryRate > prev + 5) lines.push("Du liest jetzt schon genauer als beim letzten Mal. Super Fortschritt!");
+    else lines.push("Du übst fleißig. Bleib dran, dann wirst du immer sicherer.");
+  }
   if(areas.length){
-    const a = areas.slice(0, 2);
-    lines.push(`Üben kannst du noch: ${a.map(x => `${x.name}, zum Beispiel „${x.ex}“`).join(". Und ")}.`);
-  }
-  if(child.sessions.length >= 2){
-    const early = (child.sessions[0].firstTryRate + child.sessions[1].firstTryRate) / 2;
-    lines.push(session.firstTryRate > early + 5 ? "Du liest jetzt schon genauer als am Anfang. Toll!" : "Du übst fleißig. Bleib dran, dann wirst du immer sicherer.");
-  }
-  if(rate >= 0.85 && child.level < 3) child.level++;
-  else if(rate < 0.5 && child.level > 1) child.level--;
+    lines.push(`Beim nächsten Mal üben wir ${areas[0].name}, zum Beispiel „${areas[0].ex}“. Tipp: ${areas[0].tip}`);
+    if(areas[1]) lines.push(`Und danach ${areas[1].name}.`);
+  } else lines.push("Beim nächsten Mal probieren wir längere Wörter und Sätze.");
+  // Stufe für das nächste Mal
+  if(graded.length) child.level = clampLvl(rate >= 0.85 ? Math.max(session.lvl, child.level + 1) : rate < 0.5 ? Math.min(session.lvl, child.level - 1) : session.lvl);
   session.levelAfter = child.level;
   session.hardWords = [...new Set(R.flatMap(r => r.problem))].slice(0, 4);
   session.areas = areas.map(a => a.name);
+  child.focusAreas = areas.slice(0, 2).map(a => a.id);
   const m = session.material;
-  session.material = m.generated ? {name: m.name, wish: m.wish, generated: true, text: m.texts[Object.keys(m.texts)[0]].t} : {name: m.name};
+  session.material = m.generated ? {name: m.name, wish: m.wish, generated: true, text: (Object.values(m.texts)[0] || {}).t || ""} : {name: m.name};
   child.sessions.push(session); saveData();
-  current.html = `<div class="title">Toll gemacht, ${esc(child.name)}!</div><div style="font-size:70px">⭐⭐⭐</div>${areas.length ? `<div class="hint" style="font-size:22px">Üben: ${areas.slice(0,2).map(a => esc(a.name)).join(" · ")}</div>` : ""}`; render();
   await say(...lines, `Tschüss, ${child.name}! Bis zum nächsten Mal.`);
   current = {kind:"html", html:`<div class="title">Bis zum nächsten Mal!</div><img src="fox.png" alt="" style="width:160px"><button class="bigbtn" id="bye">Fertig</button>`,
     onRender(){ $("#bye").onclick = () => startScreen(); }};
@@ -1636,8 +1899,10 @@ async function finishSession(){
 /* ---------------- Statuszeile ---------------- */
 function updateStatus(msg){
   const mode = recMode();
-  const m = {azure:"Ausspracheanalyse: Azure AI Speech", auto:"Fehlererkennung: simuliert (Browser)", observe:"Keine Spracherkennung – Notfallmodus"}[mode];
-  $("#simBadge").textContent = (msg ? msg + " · " : "") + m + (useAzureTTS() ? " · Azure-Stimme" : "") + (hasAI() ? " · KI-Texte" : "") + (storageOK ? "" : " · Speichern nicht möglich!");
+  const m = {azure:"Ausspracheanalyse: Azure", auto:"Erkennung: Browser (simuliert)", none:"Keine Spracherkennung"}[mode];
+  const eng = engineOrder()[0];
+  const v = {eleven:"Stimme: ElevenLabs", azure:"Stimme: Azure", browser:"Stimme: Browser"}[eng];
+  $("#simBadge").textContent = (msg ? msg + " · " : "") + m + " · " + v + (hasAI() ? " · KI-Texte" : "") + (storageOK ? "" : " · Speichern nicht möglich!");
 }
 
 /* ---------------- Lehrkraftbereich ---------------- */
@@ -1654,55 +1919,71 @@ document.querySelectorAll(".tab").forEach(t => t.onclick = () => {
 });
 $("#tClose").onclick = () => { $("#teacher").classList.remove("show"); updateStatus(); };
 function fmtDate(iso){ try{ const d = new Date(iso); return d.toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit",year:"numeric"}) + " " + d.toLocaleTimeString("de-DE",{hour:"2-digit",minute:"2-digit"}); }catch(e){ return iso; } }
-
 const AZ_VOICES = [["de-DE-SeraphinaMultilingualNeural","Seraphina (weiblich, sehr natürlich)"],["de-DE-KatjaNeural","Katja (weiblich)"],["de-DE-AmalaNeural","Amala (weiblich)"],
   ["de-DE-FlorianMultilingualNeural","Florian (männlich, sehr natürlich)"],["de-DE-ConradNeural","Conrad (männlich)"],["de-DE-GiselaNeural","Gisela (Kinderstimme)"]];
+const TEST_TEXT = "Hallo! Ich bin LeseFuchs, dein Lesepartner. Wollen wir zusammen lesen? Super, das machst du toll!";
 
 function openTeacher(){
   const S = DATA.settings;
   const voices = synth ? synth.getVoices().filter(v => /^de/i.test(v.lang)) : [];
+  const elKnown = EL_VOICES.some(v => v[0] === S.elVoice);
   $("#pSet").innerHTML = `
     <h3>Stimme des Fuchses</h3>
-    <div class="row"><label for="sRate">Sprechgeschwindigkeit</label><input type="range" id="sRate" min="0.5" max="1.3" step="0.05" value="${S.rate}"><b id="sRateV">${S.rate.toFixed(2)}</b></div>
-    <div class="row"><label for="sEngine">Stimme</label><select id="sEngine">
-      <option value="auto" ${S.ttsEngine!=="browser"?"selected":""}>Azure-Stimme (natürlich), wenn ein Schlüssel eingetragen ist</option>
-      <option value="browser" ${S.ttsEngine==="browser"?"selected":""}>Browserstimme</option></select></div>
-    <div class="row"><label for="sAzVoice">Azure-Stimme</label><select id="sAzVoice">${AZ_VOICES.map(v=>`<option value="${v[0]}" ${S.azVoice===v[0]?"selected":""}>${esc(v[1])}</option>`).join("")}</select>
-      <button class="tbtn" id="sTest">Stimme testen</button></div>
+    <p class="note">Die Stimme kommt aus einer von drei Quellen. <b>ElevenLabs</b> klingt am natürlichsten (Satzmelodie: am Satzende tiefer, bei Fragen und Ausrufen höher). <b>Azure</b> ist gut, aber etwas gleichmäßiger. Die <b>Browserstimme</b> ist die Stimme des iPads und klingt am stärksten nach Computer. Fällt eine Quelle aus, nimmt die App automatisch die nächste.</p>
+    <div class="row"><label for="sEngine">Stimme verwenden</label><select id="sEngine">
+      <option value="" ${!S.ttsEngine?"selected":""}>automatisch (ElevenLabs › Azure › Browser)</option>
+      <option value="eleven" ${S.ttsEngine==="eleven"?"selected":""}>ElevenLabs</option>
+      <option value="azure" ${S.ttsEngine==="azure"?"selected":""}>Azure</option>
+      <option value="browser" ${S.ttsEngine==="browser"?"selected":""}>Browserstimme</option></select>
+      <button class="tbtn primary" id="sTest">Stimme testen</button></div>
+    <p id="sTestMsg" class="note"></p>
+    <div class="row"><label for="sRate">Sprechgeschwindigkeit</label><input type="range" id="sRate" min="0.6" max="1.2" step="0.05" value="${S.rate}"><b id="sRateV">${S.rate.toFixed(2)}</b></div>
+    <div class="row"><label for="elKey">ElevenLabs-Schlüssel</label><input type="password" id="elKey" value="${esc(S.elKey)}" autocomplete="off" style="width:320px"></div>
+    <div class="row"><label for="elVoice">ElevenLabs-Stimme</label><select id="elVoice">${EL_VOICES.map(v=>`<option value="${v[0]}" ${S.elVoice===v[0]?"selected":""}>${esc(v[1])}</option>`).join("")}<option value="_own" ${!elKnown?"selected":""}>eigene Stimmen-ID …</option></select>
+      <input type="text" id="elOwn" placeholder="Voice-ID" value="${elKnown ? "" : esc(S.elVoice)}" style="width:220px;${elKnown?"display:none":""}"></div>
+    <div class="row"><label for="sAzVoice">Azure-Stimme</label><select id="sAzVoice">${AZ_VOICES.map(v=>`<option value="${v[0]}" ${S.azVoice===v[0]?"selected":""}>${esc(v[1])}</option>`).join("")}</select></div>
     <div class="row"><label for="sVoice">Browserstimme</label><select id="sVoice"><option value="">automatisch (beste verfügbare)</option>${voices.map(v=>`<option value="${esc(v.voiceURI)}" ${v.voiceURI===S.voiceURI?"selected":""}>${esc(v.name)} (${esc(v.lang)})</option>`).join("")}</select></div>
-    <p class="note">Tipp für die Browserstimme auf dem iPad: Einstellungen › Bedienungshilfen › Gesprochene Inhalte › Stimmen › Deutsch › eine Stimme „(Erweitert)“ oder „Premium“ laden.</p>
+    <p class="note">Browserstimme auf dem iPad: Einstellungen › Bedienungshilfen › Gesprochene Inhalte › Stimmen › Deutsch › eine Stimme „(Erweitert)“ oder „Premium“ laden. Siri-Stimmen stehen Webseiten nicht zur Verfügung.</p>
 
-    <h3>Azure AI Speech (Ausspracheanalyse und Stimme)</h3>
+    <h3>Azure AI Speech (Ausspracheanalyse)</h3>
     <p class="note">Der Schlüssel wird nur in diesem Browser gespeichert und nicht exportiert. Am besten eine eigene Speech-Ressource mit Kostenlimit in einer EU-Region.</p>
     <div class="row"><label for="aKey">Schlüssel</label><input type="password" id="aKey" value="${esc(S.azureKey)}" autocomplete="off" style="width:320px"></div>
     <div class="row"><label for="aReg">Region</label><input type="text" id="aReg" value="${esc(S.azureRegion)}" placeholder="westeurope" style="width:200px">
       <button class="tbtn" id="aTest">Verbindung testen</button><span id="aMsg"></span></div>
     <div class="row"><label for="aFail">Fehler unter</label><input type="range" id="aFail" min="20" max="80" step="5" value="${S.azFail}"><b id="aFailV">${S.azFail}</b> Punkte Genauigkeit</div>
     <div class="row"><label for="aUns">Unsicher unter</label><input type="range" id="aUns" min="40" max="95" step="5" value="${S.azUnsure}"><b id="aUnsV">${S.azUnsure}</b> Punkte (dazwischen keine Fehlerdiagnose, z. B. bei Akzent)</div>
-
-    <h3>Lesen auswerten</h3>
     <div class="modes">
-      <label><input type="radio" name="mode" value="azure" ${S.mode==="azure"?"checked":""} ${S.azureKey?"":"disabled"}> Azure-Ausspracheanalyse (empfohlen)</label>
-      <label><input type="radio" name="mode" value="auto" ${S.mode==="auto"?"checked":""} ${SR?"":"disabled"}> Spracherkennung des Browsers <span class="sim">simuliert</span></label>
-      <label><input type="radio" name="mode" value="observe" ${S.mode==="observe"?"checked":""}> Nur Notfall: Erwachsene beurteilen (wenn keine Spracherkennung funktioniert)</label></div>
+      <label><input type="radio" name="mode" value="azure" ${S.mode==="azure"?"checked":""}> Azure-Ausspracheanalyse (empfohlen, erkennt Laute wie m/n, b/p, ä/a deutlich besser)</label>
+      <label><input type="radio" name="mode" value="auto" ${S.mode==="auto"?"checked":""} ${SR?"":"disabled"}> Spracherkennung des Browsers <span class="sim">simuliert</span></label></div>
+    ${srLastError ? `<p class="note">Letzter Fehler der Spracherkennung: ${esc(srLastError)}</p>` : ""}
 
-    <h3>KI-Texte zum Wunschthema (Claude)</h3>
-    <p class="note">Das Kind nennt ein Wunschthema. Claude schreibt dazu Wörter, Sätze und einen Text auf seinem Niveau. Der Schlüssel (Anthropic API) bleibt nur in diesem Browser. An Anthropic geht nur das Wunschthema und das Niveau.</p>
+    <h3>KI-Texte zum Interesse des Kindes (Claude)</h3>
+    <p class="note">Das Kind sagt, was es interessiert. Claude schreibt dazu Wörter, Sätze und Texte auf seiner Stufe. Ohne Schlüssel gibt es nur die eingebauten Themen. An Anthropic geht nur das Thema und die Stufe.</p>
     <div class="row"><label for="kKey">Anthropic-API-Schlüssel</label><input type="password" id="kKey" value="${esc(S.aiKey)}" autocomplete="off" style="width:320px"></div>
-    <div class="row"><label><input type="checkbox" id="kOn" ${S.aiOn?"checked":""}> KI-Texte verwenden</label><button class="tbtn" id="kTest">Test: Text über „Pferde“ erzeugen</button><span id="kMsg"></span></div>
+    <div class="row"><label><input type="checkbox" id="kOn" ${S.aiOn?"checked":""}> KI-Texte verwenden</label><button class="tbtn" id="kTest">Test: Text über „Pferde“ erzeugen</button></div>
+    <p id="kMsg" class="note">${aiLastError ? "Letzter Fehler: " + esc(aiLastError) : ""}</p>
 
     <h3>Für Erwachsene</h3>
     <div class="row"><label><input type="checkbox" id="sSub" ${S.subtitles?"checked":""}> Untertitel der Fuchs-Sprache anzeigen</label></div>
     <div class="row"><label><input type="checkbox" id="sHeard" ${S.showHeard?"checked":""}> Erkannten Text unten anzeigen</label></div>
     <hr><div class="row"><button class="tbtn danger" id="sAbort">Aktuelle Sitzung abbrechen (zum Start)</button></div>`;
+  const resetVoice = () => { TTS_BROKEN.eleven = false; TTS_BROKEN.azure = false; saveData(); };
+  $("#sEngine").onchange = e => { S.ttsEngine = e.target.value; resetVoice(); };
   $("#sRate").oninput = e => { S.rate = +e.target.value; $("#sRateV").textContent = S.rate.toFixed(2); saveData(); };
-  $("#sEngine").onchange = e => { S.ttsEngine = e.target.value; saveData(); };
-  $("#sAzVoice").onchange = e => { S.azVoice = e.target.value; saveData(); };
+  $("#elKey").onchange = e => { S.elKey = e.target.value.trim(); resetVoice(); };
+  $("#elVoice").onchange = e => { if(e.target.value === "_own"){ $("#elOwn").style.display = ""; } else { $("#elOwn").style.display = "none"; S.elVoice = e.target.value; resetVoice(); } };
+  $("#elOwn").onchange = e => { if(e.target.value.trim()){ S.elVoice = e.target.value.trim(); resetVoice(); } };
+  $("#sAzVoice").onchange = e => { S.azVoice = e.target.value; resetVoice(); };
   $("#sVoice").onchange = e => { S.voiceURI = e.target.value; pickVoice(); saveData(); };
-  $("#sTest").onclick = async () => { if(hasAzure()) await loadAzure(); azureTtsBroken = false; speak("Hallo! Ich bin LeseFuchs, dein Lesepartner. Schön, dass du da bist.", {noRemember:true}); };
-  const saveKey = () => { S.azureKey = $("#aKey").value.trim(); S.azureRegion = ($("#aReg").value.trim() || "westeurope").toLowerCase(); azureBroken = false; azureTtsBroken = false; saveData();
-    document.querySelectorAll('input[name=mode][value=azure]').forEach(r => r.disabled = !S.azureKey);
-    if(S.azureKey){ loadAzure(); if(S.mode === "auto"){ S.mode = "azure"; document.querySelector('input[name=mode][value=azure]').checked = true; saveData(); } } };
+  $("#sTest").onclick = async () => {
+    S.elKey = $("#elKey").value.trim(); resetVoice();
+    const msg = $("#sTestMsg"); msg.textContent = "Spreche …"; ttsLastError = ""; ttsLastEngine = "";
+    if(S.azureKey) await loadAzure();
+    await speak(TEST_TEXT, {noRemember:true});
+    const name = {eleven:"ElevenLabs", azure:"Azure", browser:"Browserstimme"}[ttsLastEngine] || "?";
+    msg.textContent = `Gesprochen mit: ${name}.` + (ttsLastError ? ` Hinweis: ${ttsLastError}` : "");
+  };
+  const saveKey = () => { S.azureKey = $("#aKey").value.trim(); S.azureRegion = ($("#aReg").value.trim() || "westeurope").toLowerCase(); azureBroken = false; resetVoice(); if(S.azureKey) loadAzure(); };
   $("#aKey").onchange = saveKey; $("#aReg").onchange = saveKey;
   $("#aFail").oninput = e => { S.azFail = +e.target.value; if(S.azUnsure < S.azFail){ S.azUnsure = S.azFail; $("#aUns").value = S.azFail; $("#aUnsV").textContent = S.azFail; } $("#aFailV").textContent = S.azFail; saveData(); };
   $("#aUns").oninput = e => { S.azUnsure = Math.max(+e.target.value, S.azFail); $("#aUnsV").textContent = S.azUnsure; saveData(); };
@@ -1716,15 +1997,15 @@ function openTeacher(){
       msg.textContent = r.ok ? (sdk ? "✓ Verbindung klappt." : "Schlüssel ok, aber das SDK konnte nicht geladen werden.") : (r.status === 401 ? "✗ Schlüssel oder Region passt nicht (401)." : "✗ Fehler " + r.status);
     }catch(e){ msg.textContent = "Test nicht möglich (Netzwerk). Bitte direkt ausprobieren."; }
   };
-  document.querySelectorAll('input[name=mode]').forEach(r => r.onchange = () => { S.mode = r.value; srBroken = false; azureBroken = false; saveData(); });
+  document.querySelectorAll('input[name=mode]').forEach(r => r.onchange = () => { S.mode = r.value; srFails = 0; azureBroken = false; saveData(); });
   $("#kKey").onchange = e => { S.aiKey = e.target.value.trim(); saveData(); };
   $("#kOn").onchange = e => { S.aiOn = e.target.checked; saveData(); };
   $("#kTest").onclick = async () => {
     S.aiKey = $("#kKey").value.trim(); saveData();
     const msg = $("#kMsg"); if(!S.aiKey){ msg.textContent = "Bitte zuerst einen Schlüssel eintragen."; return; }
-    msg.textContent = "Erzeuge …";
-    try{ const m = await generateMaterial("Pferde", 2); msg.textContent = m ? "✓ " + m.name + ": " + plain(m.texts[2].t).slice(0, 90) + " …" : "Kein Text (abgelehnt)."; }
-    catch(e){ msg.textContent = "✗ " + String(e.message || e).slice(0, 120); }
+    msg.textContent = "Erzeuge … (das kann bis zu einer Minute dauern)";
+    try{ const m = await generateMaterial("Pferde", 3); const t = m && pickText(m, 3); msg.textContent = m ? "✓ " + m.name + ": " + plain(t ? t.t : "").slice(0, 120) + " …" : "Kein Text (abgelehnt)."; }
+    catch(e){ aiLastError = String(e.message || e); msg.textContent = "✗ " + aiLastError.slice(0, 200); }
   };
   $("#sSub").onchange = e => { S.subtitles = e.target.checked; if(!S.subtitles) $("#subtitle").classList.remove("show"); saveData(); };
   $("#sHeard").onchange = e => { S.showHeard = e.target.checked; if(!S.showHeard) $("#heard").textContent=""; saveData(); };
@@ -1735,22 +2016,21 @@ function openTeacher(){
 
 function renderKids(){
   const kids = DATA.children;
-  const lvlName = {1:"1 – leicht",2:"2 – mittel",3:"3 – schwerer"};
   $("#pKids").innerHTML = kids.length ? kids.map((c,ci) => `
     <div class="childbox">
       <h3>${esc(c.icon)} ${esc(c.name)}</h3>
-      <div class="row"><label>Niveau für die nächste Sitzung</label>
-        <select data-lvl="${ci}">${[1,2,3].map(l=>`<option value="${l}" ${c.level===l?"selected":""}>${lvlName[l]}</option>`).join("")}</select></div>
-      ${c.diag ? `<p><b>Diagnose</b> (${fmtDate(c.diag.date)}): ${c.diag.errors} Fehler → Niveau ${c.diag.level}.
+      <div class="row"><label>Stufe für die nächste Sitzung</label>
+        <select data-lvl="${ci}">${[1,2,3,4,5].map(l=>`<option value="${l}" ${c.level===l?"selected":""}>${esc(LEVELS[l].name)}</option>`).join("")}</select></div>
+      ${c.diag ? `<p><b>Diagnose</b> (${fmtDate(c.diag.date)}): ${c.diag.errors} Fehler → ${esc(LEVELS[c.diag.level] ? LEVELS[c.diag.level].name : c.diag.level)}${c.diag.unassessed ? ' <span class="sim">teilweise ohne Auswertung</span>' : ""}.
         Wörter: ${c.diag.words.map(w=>`${esc(w.w)} ${w.ok?"✓":"✗"}`).join(", ")}.
-        Satz: ${c.diag.sentenceWrong.length ? "Fehler bei " + c.diag.sentenceWrong.map(esc).join(", ") : "richtig"}${c.diag.timing ? ` (${c.diag.timing.wpm} W/min, ${c.diag.timing.pauses} Pause(n))` : ""}.
+        Sätze: ${(c.diag.sentences || []).map(s => `„${esc(s.t)}“ ${s.wrong.length ? "✗ (" + s.wrong.map(esc).join(", ") + ")" : "✓"}`).join("; ")}${c.diag.timing ? ` · ${c.diag.timing.wpm} W/min, ${c.diag.timing.pauses} Pause(n)` : ""}.
         ${c.diag.areas && c.diag.areas.length ? `Übungsbereiche: ${c.diag.areas.map(esc).join(", ")}` : ""}</p>` : "<p>Noch keine Diagnose.</p>"}
-      ${c.sessions.length ? `<table><tr><th>Datum</th><th>Thema</th><th>Niveau</th><th>1. Versuch richtig</th><th>Hilfen</th><th>Übungsbereiche</th><th>Schwierige Wörter</th><th>Selbst</th><th>Thema erinnert</th></tr>
-        ${c.sessions.map(s => { const g = s.records.filter(r=>["word","syll","sentence","text"].includes(r.kind) && !r.skipped); const helps = s.records.reduce((a,r)=>a+r.help+(r.maxStage>=3?1:0),0);
-          return `<tr><td>${fmtDate(s.date)}</td><td>${esc(s.topicName || s.topic)}${s.material && s.material.generated ? ' <span class="sim">KI</span>' : ""}</td><td>${s.levelBefore}→${s.levelAfter}</td><td>${s.firstTryRate}% (${g.filter(r=>r.firstTry).length}/${g.length})</td><td>${helps}</td><td>${(s.areas||[]).map(esc).join("<br>")||"–"}</td><td>${(s.hardWords||[]).map(esc).join(", ")||"–"}</td><td>${{gut:"😊",mittel:"😐",schwer:"🙁"}[s.selfRating]||"–"}</td><td>${s.topicRecall?"ja":"nein"}</td></tr>`; }).join("")}</table>
-        <details><summary>Einzelergebnisse der letzten Sitzung</summary>${(() => { const s = c.sessions[c.sessions.length-1]; return (s.material && s.material.generated ? `<p><b>KI-Text zum Wunsch „${esc(s.material.wish)}“:</b> ${esc(plain(s.material.text))}</p>` : "") +
+      ${c.sessions.length ? `<table><tr><th>Datum</th><th>Thema</th><th>Stufe</th><th>1. Versuch richtig</th><th>Hilfen</th><th>Übungsbereiche</th><th>Schwierige Wörter</th><th>Selbst</th><th>Thema erinnert</th></tr>
+        ${c.sessions.map(s => { const g = s.records.filter(r=>["word","syll","sentence","text"].includes(r.kind) && !r.skipped && !r.unassessed); const helps = s.records.reduce((a,r)=>a+r.help+(r.maxStage>=3?1:0),0);
+          return `<tr><td>${fmtDate(s.date)}</td><td>${esc(s.topicName || s.topic)}${s.material && s.material.generated ? ' <span class="sim">KI</span>' : ""}</td><td>${(s.lvlTrace || [s.levelBefore]).join("→")} (nächstes Mal ${s.levelAfter})</td><td>${s.firstTryRate}% (${g.filter(r=>r.firstTry).length}/${g.length})</td><td>${helps}</td><td>${(s.areas||[]).map(esc).join("<br>")||"–"}</td><td>${(s.hardWords||[]).map(esc).join(", ")||"–"}</td><td>${{gut:"😊",mittel:"😐",schwer:"🙁"}[s.selfRating]||"–"}</td><td>${s.topicRecall?"ja":"nein"}</td></tr>`; }).join("")}</table>
+        <details><summary>Einzelergebnisse der letzten Sitzung</summary>${(() => { const s = c.sessions[c.sessions.length-1]; return (s.material && s.material.generated ? `<p><b>KI-Text zum Thema „${esc(s.material.wish)}“:</b> ${esc(plain(s.material.text))}</p>` : "") +
           `<table><tr><th>Art</th><th>Text</th><th>1. Versuch</th><th>Versuche</th><th>Hilfestufe</th><th>Hilfe</th><th>Tempo</th><th>Azure</th><th>Erkannt</th></tr>
-          ${s.records.map(r=>`<tr><td>${r.kind}${r.skipped?" (übersprungen)":""}</td><td>${esc(r.text)}</td><td>${r.firstTry?"✓":"✗"}</td><td>${r.attempts}</td><td>${r.maxStage||"–"}</td><td>${r.help}</td>
+          ${s.records.map(r=>`<tr><td>${r.kind}${r.skipped?" (übersprungen)":""}${r.unassessed?" (ohne Auswertung)":""}</td><td>${esc(r.text)}</td><td>${r.firstTry?"✓":"✗"}</td><td>${r.attempts}</td><td>${r.maxStage||"–"}</td><td>${r.help}</td>
             <td>${r.timing ? `${r.timing.wpm} W/min, ${r.timing.pauses} Pause(n)${(r.timing.pauses>=2||r.timing.wpm<30)?" – evtl. stockend":""}${r.timing.real?"":' <span class="sim">geschätzt</span>'}` : "–"}</td>
             <td>${r.azure ? `G ${r.azure.acc ?? "–"} · F ${r.azure.flu ?? "–"} · V ${r.azure.comp ?? "–"}${r.azure.detail.length ? "<br>" + r.azure.detail.map(d => `${esc(d.w)}: ${d.type}${d.acc!=null?" ("+d.acc+")":""}${d.weak&&d.weak.length?" – schwache Laute: "+d.weak.map(esc).join(" "):""}`).join("<br>") : ""}` : "–"}</td>
             <td>${(r.heard||[]).map(h=>"„"+esc(h)+"“").join("<br>")||"–"}</td></tr>`).join("")}</table>`; })()}</details>` : "<p>Noch keine Übungssitzung.</p>"}
@@ -1800,10 +2080,11 @@ function renderDataPane(){
     <p>Alle Daten (Kinder mit Fantasienamen, Ergebnisse, Einstellungen, eigene Texte) liegen nur im Browser dieses Geräts.</p>
     <div class="row"><button class="tbtn primary" id="dExp">Daten exportieren (JSON)</button>
       <label class="tbtn" style="min-width:0">Daten importieren <input type="file" id="dImp" accept="application/json,.json" style="display:none"></label>
+      <button class="tbtn" id="dCache">Gespeicherte Stimmen löschen</button>
       <button class="tbtn danger" id="dClear">Alle Daten löschen</button></div>
-    <p class="note">Schlüssel (Azure, Anthropic) werden nicht exportiert. Beim Import werden die vorhandenen Daten ersetzt, die Schlüssel bleiben.</p>`;
+    <p class="note">Schlüssel (ElevenLabs, Azure, Anthropic) werden nicht exportiert. Beim Import werden die vorhandenen Daten ersetzt, die Schlüssel bleiben.</p>`;
   $("#dExp").onclick = () => {
-    const out = JSON.parse(JSON.stringify(DATA)); delete out.settings.azureKey; delete out.settings.aiKey;
+    const out = JSON.parse(JSON.stringify(DATA)); delete out.settings.azureKey; delete out.settings.aiKey; delete out.settings.elKey;
     const blob = new Blob([JSON.stringify(out, null, 2)], {type:"application/json"});
     const a = document.createElement("a"); a.href = URL.createObjectURL(blob);
     a.download = "lesefuchs-daten-" + new Date().toISOString().slice(0,10) + ".json"; document.body.appendChild(a); a.click();
@@ -1813,40 +2094,41 @@ function renderDataPane(){
     const f = e.target.files[0]; if(!f) return;
     const r = new FileReader();
     r.onload = () => { try{ const d = JSON.parse(r.result); if(!Array.isArray(d.children)) throw 0;
-      if(confirm("Vorhandene Daten ersetzen?")){ const keys = {azureKey: DATA.settings.azureKey, aiKey: DATA.settings.aiKey}; DATA = migrate(d); Object.assign(DATA.settings, keys); saveData(); location.reload(); } }
+      if(confirm("Vorhandene Daten ersetzen?")){ const keys = {azureKey: DATA.settings.azureKey, aiKey: DATA.settings.aiKey, elKey: DATA.settings.elKey}; DATA = migrate(d); Object.assign(DATA.settings, keys); saveData(); location.reload(); } }
       catch(err){ alert("Die Datei konnte nicht gelesen werden."); } };
     r.readAsText(f);
   };
+  $("#dCache").onclick = async () => { try{ if(window.caches) await caches.delete("lesefuchs-tts"); memCache.clear(); alert("Gespeicherte Stimmen gelöscht."); }catch(e){} };
   $("#dClear").onclick = () => { if(confirm("Wirklich ALLE Daten löschen (auch die Schlüssel)?")){ DATA = defaultData(); saveData(); location.reload(); } };
 }
 
 function renderInfo(){
   $("#pInfo").innerHTML = `
-    <h3>Auswertung</h3>
-    <ul>
-      <li><b>Azure AI Speech (empfohlen):</b> bewertet jedes Wort und jeden Laut. Fehler sind Wörter unter der Fehlerschwelle, ausgelassene und anders gelesene Wörter. Zwischen Fehler- und Sicherheitsschwelle gibt es keine Fehlerdiagnose (Akzent, Unsicherheit). Schwache Laute werden ungefähr den Buchstaben zugeordnet und im Wort orange markiert.</li>
-      <li><b>Spracherkennung des Browsers</b> <span class="sim">simuliert</span>: Textvergleich mit Klangtoleranz (Kölner Phonetik). Die Erkennung „verbessert“ falsch Gelesenes oft zu richtigen Wörtern. Die orange Markierung im Wort ergibt sich aus dem Buchstabenvergleich mit dem Gehörten.</li>
-      <li>Nach „Fertig“ hört die App noch knapp eine Sekunde weiter, damit das letzte Wort nicht abgeschnitten wird.</li>
-      <li>Wirkt ein Ergebnis unzuverlässig (mehr als 60 % der Wörter „falsch“), bittet der Fuchs einmal um erneutes Lesen und zählt keinen Fehler.</li>
-      <li>Lesetempo und Pausen: mit Azure aus Zeitstempeln, ohne Azure grob geschätzt.</li>
-      <li>Der Notfallmodus „Erwachsene beurteilen“ erscheint nur, wenn keine Spracherkennung funktioniert.</li>
-    </ul>
-    <h3>Sprachsteuerung und Gefühle</h3>
-    <ul>
-      <li>Fantasiename, Thema und Antworten am Ende werden gesprochen. Bilder dienen als Ersatz.</li>
-      <li>Mit der Sprechblase („Sagen“) kann das Kind jederzeit sagen, wie es ihm geht. Der Fuchs fragt nach, wartet auf die Antwort und bietet dann an: weiterlesen, Pause, etwas Leichteres oder aufhören. Sagt das Kind beim Lesen „keine Lust“, „zu schwer“, „müde“ usw., startet dasselbe Gespräch. Die Erkennung arbeitet mit Schlüsselwörtern, nicht mit einer KI.</li>
-      <li>Persönliche Erzählungen werden nicht gespeichert. Bei belastenden Themen verweist der Fuchs freundlich auf die Lehrkraft.</li>
-    </ul>
-    <h3>KI-Texte</h3>
-    <ul><li>Mit einem Anthropic-API-Schlüssel schreibt Claude (Modell claude-opus-5-5) Wörter, Sätze, Text und Fragen zum Wunschthema – mit Silbentrennung, auf dem Niveau des Kindes und ohne sensible Inhalte (Regeln im Auftrag plus Wortfilter in der App). Ohne Schlüssel gibt es die eingebauten Themen und die eigenen Texte.</li></ul>
+    <h3>Fünf Niveaustufen (orientiert an Wember)</h3>
+    <p class="note">Stufe 3 ist die Basisaufgabe. Stufen 1 und 2 bieten mehr Unterstützung, Stufen 4 und 5 erweitern. Anders als im Ausgangsmodell sind die Stufen nicht festgelegt: Die Diagnose (6 Wörter, 3 Sätze) wählt die Startstufe, und nach jeder Übungsphase passt der Fuchs die Stufe an (ab 80 % gleich richtig eine Stufe höher, unter 40 % eine Stufe tiefer).</p>
+    <table>${[1,2,3,4,5].map(l => `<tr><td><b>${esc(LEVELS[l].name)}</b></td><td>${esc(LEVELS[l].short)}</td></tr>`).join("")}</table>
+    <h3>Feedback (Feed up · Feed back · Feed forward)</h3>
+    <ul><li><b>Feed up:</b> Vor jeder Phase nennt der Fuchs Ziel und Kriterium (z. B. „Du liest jedes Wort genau, Laut für Laut“).</li>
+      <li><b>Feed back:</b> Konkretes Lob zum gerade Gelesenen (z. B. langes Wort, langer Satz, selbst verbessert, schwieriger Laut). Nach jeder Phase: Ist–Soll („4 von 5 Wörtern gleich richtig“).</li>
+      <li><b>Feed forward:</b> Konkreter nächster Schritt mit Tipp (z. B. „Achte auf ie: Bei ie hörst du ein langes i“).</li></ul>
+    <h3>Hilfestufen</h3>
+    <ol><li>Fehlerstelle im Wort orange markieren und benennen</li><li>noch einmal langsam lesen; bei langen Wörtern Silben schwingen, fehlerhafte Silbe rot</li>
+      <li>„Wir versuchen das mal zusammen“: Der Fuchs liest den ersten Laut (bzw. den Laut an der Fehlerstelle) vor</li>
+      <li>Hilfe-Knopf: alle Laute Schritt für Schritt mit Animation, dann langsam zusammenziehen</li><li>Silbe für Silbe gemeinsam, dann nachlesen</li></ol>
+    <h3>Erkennung von Lauten</h3>
+    <ul><li><b>Azure</b> bewertet jeden einzelnen Laut. Nur so lassen sich Verwechslungen wie m/n, b/p oder a/ä zuverlässig finden. Die schwächsten Laute werden ungefähr den Buchstaben zugeordnet.</li>
+      <li>Die <b>Browser-Erkennung</b> macht aus der Stimme ganze Wörter und „verbessert“ dabei oft. Ein leises h am Anfang („und“ statt „Hund“) oder ein Umlaut kann so verloren gehen oder dazukommen. Der Vergleich toleriert keine Verwechslungen von Anfangslaut, Umlaut, m/n, b/p, d/t, g/k.</li>
+      <li>Fällt die Erkennung aus (z. B. „network“), versucht die App es erneut, wechselt zu Azure, wenn ein Schlüssel da ist, und liest sonst ohne Auswertung weiter. Ein Erwachsenen-Modus kommt nicht mehr vor.</li></ul>
+    <h3>Stimme</h3>
+    <ul><li>ElevenLabs, Azure oder Browserstimme – siehe Einstellungen. Jeder Satz wird nur einmal erzeugt und auf dem Gerät gespeichert.</li>
+      <li>Einzellaute: Mit Azure werden sie genau nach Lautschrift gesprochen. Mit ElevenLabs und der Browserstimme sind sie angenähert (Dauerlaute gedehnt, Verschlusslaute zusammen mit dem folgenden Vokal, z. B. „Do“).</li></ul>
     <h3>Tipps für das iPad</h3>
-    <ul>
-      <li>Beim ersten Sprechen den Mikrofon-Zugriff erlauben. Ton einschalten.</li>
-      <li><b>Zum Home-Bildschirm hinzufügen</b> (Teilen › „Zum Home-Bildschirm“): Vollbild, und Safari löscht die Daten nicht nach 7 Tagen.</li>
-      <li>Die Daten liegen nur auf diesem Gerät. Bitte regelmäßig exportieren.</li>
-    </ul>
+    <ul><li>Beim ersten Sprechen den Mikrofon-Zugriff erlauben. Ton einschalten.</li>
+      <li>Für die Browser-Erkennung: Einstellungen › Allgemein › Tastatur › Diktierfunktion einschalten; das iPad braucht Internet.</li>
+      <li><b>Zum Home-Bildschirm hinzufügen</b>: Vollbild, und Safari löscht die Daten nicht nach 7 Tagen.</li>
+      <li>Daten liegen nur auf diesem Gerät. Bitte regelmäßig exportieren.</li></ul>
     <h3>Datenschutz</h3>
-    <p>Fantasienamen statt echter Namen. Ergebnisse nur lokal. Sprachaufnahmen gehen an Microsoft Azure (gewählte Region), ohne Azure an den Spracherkennungsdienst des Browsers (Apple bzw. Google). An Anthropic geht nur das Wunschthema. Für echte Kinder bitte die Einwilligungen klären.</p>`;
+    <p>Fantasienamen statt echter Namen. Ergebnisse nur lokal. Sprachaufnahmen gehen an Microsoft Azure (gewählte Region), ohne Azure an den Spracherkennungsdienst des Browsers. Die Texte, die der Fuchs spricht, gehen an ElevenLabs bzw. Azure. An Anthropic geht nur das Thema. Für echte Kinder bitte die Einwilligungen klären.</p>`;
 }
 
 /* ---------------- Start ---------------- */
