@@ -10,7 +10,7 @@ Prototyp eines Lesecoachs für Kinder der 2. Klasse mit Deutsch als Zweitsprache
 
 ## Ablauf
 
-Erklärung der Knöpfe → Fantasiename (gesprochen) → Wunschthema (gesprochen) → Diagnose (Wörter, dann ein Satz) → Wörter → Silben → Sätze → kurzer Text → (Verständnisfragen) → Selbsteinschätzung und Rückmeldung mit konkreten Übungsbereichen.
+Erklärung der Knöpfe → Fantasiename (gesprochen) → Wunschthema (gesprochen) → Diagnose (6 Wörter, dann 3 Sätze) → Wörter → Silben → Sätze → kurzer Text → (Verständnisfragen) → Selbsteinschätzung und Rückmeldung mit konkreten Übungsbereichen.
 
 Knöpfe für das Kind: Anhören · Silben · Sprechen (Mikrofon: tippen, sprechen, tippen) · Hilfe · Sagen (Gefühle äußern).
 
